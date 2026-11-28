@@ -6,7 +6,7 @@ description: >-
   managed Strimzi or Redpanda Kafka clusters, Knative Broker/Trigger,
   DragonflyDB cache clusters, and Flagger canary releases.
 type: library
-version: 2.0.0
+version: 2.1.0
 appVersion: "1.0.0"
 kubeVersion: ">=1.28.0"
 icon: https://raw.githubusercontent.com/enchantednatures/charts/main/docs/icon.svg
@@ -37,6 +37,12 @@ annotations:
       description: live Redpanda cold-start e2e and timing for the Strimzi e2e
     - kind: fixed
       description: CI validates the chart's default values against values.schema.json and exercises helm upgrade --dry-run with chart defaults and generated managed-Kafka values
+    - kind: added
+      description: cert-manager-backed TLS for chart-managed Kafka clusters (Strimzi and Redpanda), including a generated CA chain
+    - kind: added
+      description: Per-event bucket-notification queues with independent partitions, prefix/suffix filters, topic name templates, and sink services
+    - kind: added
+      description: Bucket notifications render one KafkaSource per enabled event and support TLS to the managed Kafka cluster
     - kind: added
       description: PingSources sink to the Kafka Broker when kafka.broker.enabled is true
     - kind: fixed
