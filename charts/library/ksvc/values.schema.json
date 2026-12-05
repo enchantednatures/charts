@@ -920,6 +920,25 @@
           "type": "object",
           "description": "Bucket notifications. Use events.<event> for per-event configuration; legacy top-level event keys are also accepted.",
           "additionalProperties": false,
+          "propertyNames": {
+            "enum": [
+              "enabled",
+              "sink",
+              "topicNameTemplate",
+              "mechanism",
+              "userSecretRef",
+              "passwordSecretRef",
+              "useSSL",
+              "disableVerifySSL",
+              "events",
+              "put",
+              "post",
+              "copy",
+              "multipart",
+              "delete",
+              "delete-marker"
+            ]
+          },
           "properties": {
             "enabled": {
               "type": "boolean"
@@ -929,6 +948,26 @@
             },
             "topicNameTemplate": {
               "type": "string"
+            },
+            "mechanism": {
+              "type": "string",
+              "enum": [
+                "PLAIN",
+                "SCRAM-SHA-256",
+                "SCRAM-SHA-512"
+              ]
+            },
+            "userSecretRef": {
+              "$ref": "#/$defs/secretKeySelector"
+            },
+            "passwordSecretRef": {
+              "$ref": "#/$defs/secretKeySelector"
+            },
+            "useSSL": {
+              "type": "boolean"
+            },
+            "disableVerifySSL": {
+              "type": "boolean"
             },
             "events": {
               "type": "object",
@@ -1030,6 +1069,23 @@
         }
       }
     },
+    "secretKeySelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "objectBucketNotification": {
       "type": "object",
       "additionalProperties": false,
@@ -1055,6 +1111,26 @@
             "none",
             "broker"
           ]
+        },
+        "mechanism": {
+          "type": "string",
+          "enum": [
+            "PLAIN",
+            "SCRAM-SHA-256",
+            "SCRAM-SHA-512"
+          ]
+        },
+        "userSecretRef": {
+          "$ref": "#/$defs/secretKeySelector"
+        },
+        "passwordSecretRef": {
+          "$ref": "#/$defs/secretKeySelector"
+        },
+        "useSSL": {
+          "type": "boolean"
+        },
+        "disableVerifySSL": {
+          "type": "boolean"
         },
         "filter": {
           "$ref": "#/$defs/objectBucketNotificationFilter"

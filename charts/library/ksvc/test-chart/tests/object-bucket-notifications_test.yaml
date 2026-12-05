@@ -499,18 +499,7 @@ tests:
       - failedTemplate:
           errorMessage: "objectBuckets.uploads.notifications.events.put requires kafka.cluster.enabled=true; notifications currently support only the chart-managed Kafka cluster"
 
-  - it: should fail when Kafka auth is enabled
-    set:
-      kafka.cluster.enabled: true
-      kafka.cluster.auth.type: scram
-      objectBuckets.uploads.notifications.enabled: true
-      objectBuckets.uploads.notifications.events.put.enabled: true
-      objectBuckets.uploads.notifications.events.put.sink: api
-    asserts:
-      - failedTemplate:
-          errorMessage: "objectBuckets.uploads.notifications.events.put requires kafka.cluster.auth.type=none; authenticated Kafka notifications are not supported yet"
-
-  - it: should fail when topic creation is disabled
+  - it: should render notifications without chart-created topics when topic creation is disabled
     set:
       kafka.cluster.enabled: true
       kafka.cluster.topics.create: false
@@ -518,8 +507,15 @@ tests:
       objectBuckets.uploads.notifications.events.put.enabled: true
       objectBuckets.uploads.notifications.events.put.sink: api
     asserts:
-      - failedTemplate:
-          errorMessage: "objectBuckets.uploads.notifications.events.put requires kafka.cluster.topics.create=true so the chart can create the Kafka topic"
+      - not: true
+        containsDocument:
+          kind: KafkaTopic
+      - equal:
+          path: spec.endpoint.kafka.uri
+          value: kafka://test-release-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9092
+        documentSelector:
+          path: kind
+          value: CephBucketTopic
 
   - it: should fail for duplicate topic names
     set:

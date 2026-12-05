@@ -21,8 +21,10 @@ Expects context: dict with "root", "bucketKey", "eventKey", "bucket", and
 {{- $event := index $eventMap .eventKey -}}
 {{- $topicName := include "ksvc.objectBucketNotificationTopicName" (dict "root" $root "bucketKey" .bucketKey "eventKey" .eventKey) -}}
 {{- $notificationName := include "ksvc.objectBucketNotificationName" (dict "root" $root "bucketKey" .bucketKey "eventKey" .eventKey) -}}
-{{- $kafkaURI := printf "kafka://%s" (include "ksvc.kafkaBootstrapServers" $root) -}}
-{{- $tlsEnabled := $root.Values.kafka.cluster.tls.enabled -}}
+{{- $useSSL := $notification.useSSL | default false -}}
+{{- $disableVerifySSL := $notification.disableVerifySSL | default false -}}
+{{- $mechanism := $notification.mechanism | default "" -}}
+{{- $kafkaURI := printf "kafka://%s" (include "ksvc.kafkaNotificationBootstrapServers" (dict "root" $root "useSSL" $useSSL)) -}}
 {{- $filter := $notification.filter | default dict -}}
 {{- $keyFilters := list -}}
 {{- if $notification.prefix -}}
@@ -58,9 +60,26 @@ spec:
     kafka:
       uri: {{ $kafkaURI | quote }}
       ackLevel: {{ $notification.ackLevel | default "broker" | quote }}
-      useSSL: {{ $tlsEnabled }}
-      {{- if $tlsEnabled }}
-      disableVerifySSL: true
+      useSSL: {{ $useSSL }}
+      {{- if $useSSL }}
+      disableVerifySSL: {{ $disableVerifySSL }}
+      {{- end }}
+      {{- if $mechanism }}
+      mechanism: {{ $mechanism | quote }}
+      {{- end }}
+      {{- with $notification.userSecretRef }}
+      {{- if .name }}
+      userSecretRef:
+        name: {{ .name | quote }}
+        key: {{ .key | default "user" | quote }}
+      {{- end }}
+      {{- end }}
+      {{- with $notification.passwordSecretRef }}
+      {{- if .name }}
+      passwordSecretRef:
+        name: {{ .name | quote }}
+        key: {{ .key | default "password" | quote }}
+      {{- end }}
       {{- end }}
 ---
 apiVersion: ceph.rook.io/v1

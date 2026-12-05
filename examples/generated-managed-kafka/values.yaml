@@ -93,6 +93,7 @@ objectBuckets:
       name: ceph-objectstore
       namespace: rook-ceph
     notifications:
+      sink: app
       put:
         enabled: true
         filter:

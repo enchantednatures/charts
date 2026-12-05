@@ -151,6 +151,39 @@ notification exists. Used to decide whether to render Kafka topic resources.
 {{- if $found -}}true{{- end -}}
 {{- end }}
 
+{{/*
+ksvc.collectObjectBucketNotificationTopics — add every enabled notification
+topic to the passed-in "topics" dict. Used by managed Kafka user ACLs so RGW
+can Write to the queues even when kafka.cluster.topics.create=false.
+Expects context: dict with "root" and "topics".
+*/}}
+{{- define "ksvc.collectObjectBucketNotificationTopics" -}}
+{{- $root := .root -}}
+{{- $topics := .topics -}}
+{{- range $bucketKey, $bucket := $root.Values.objectBuckets -}}
+{{- $notifications := $bucket.notifications | default dict -}}
+{{- $events := $notifications.events | default dict -}}
+{{- if not $events -}}
+{{- $events = $notifications -}}
+{{- end -}}
+{{- range $eventKey, $notification := $events -}}
+{{- if and (kindIs "map" $notification) ($notification.enabled) -}}
+{{- $topicName := include "ksvc.objectBucketNotificationTopicName" (dict "root" $root "bucketKey" $bucketKey "eventKey" $eventKey) -}}
+{{- $_ := set $topics $topicName true -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.objectBucketKafkaAuthSecretName — chart-rendered Secret holding the
+managed Kafka username used by CephBucketTopic.spec.endpoint.kafka.userSecretRef.
+The password always comes from the managed KafkaUser/User Secret.
+*/}}
+{{- define "ksvc.objectBucketKafkaAuthSecretName" -}}
+{{- printf "%s-object-bucket-kafka-auth" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- end }}
+
 {{- define "ksvc.postgresName" -}}
 {{- printf "%s-postgres" (include "ksvc.fullname" .) }}
 {{- end }}
@@ -317,6 +350,31 @@ generated CA Secret.
 {{- printf "%s.%s.svc.%s:%d" $name $ns $domain $tlsPort -}}
 {{- else -}}
 {{- if and $cluster.tls $cluster.tls.enabled -}}
+{{- printf "%s-kafka-bootstrap.%s.svc.%s:%d" $name $ns $domain $tlsPort -}}
+{{- else -}}
+{{- printf "%s-kafka-bootstrap.%s.svc.%s:%d" $name $ns $domain $plainPort -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.kafkaNotificationBootstrapServers — Bootstrap endpoint for a bucket
+notification producer. Unlike KafkaSource clients, a notification event may
+opt into the plaintext listener on a Strimzi cluster that also has TLS enabled.
+Expects context: dict with "root" and boolean "useSSL".
+*/}}
+{{- define "ksvc.kafkaNotificationBootstrapServers" -}}
+{{- $cluster := .root.Values.kafka.cluster | default dict -}}
+{{- $name := include "ksvc.kafkaClusterName" .root -}}
+{{- $ns := .root.Release.Namespace | default "default" -}}
+{{- $domain := include "ksvc.clusterDomain" .root -}}
+{{- $listeners := $cluster.listeners | default dict -}}
+{{- $plainPort := int ($listeners.plainPort | default 9092) -}}
+{{- $tlsPort := int ($listeners.tlsPort | default 9093) -}}
+{{- if eq ($cluster.provider | default "strimzi") "redpanda" -}}
+{{- printf "%s.%s.svc.%s:%d" $name $ns $domain $tlsPort -}}
+{{- else -}}
+{{- if .useSSL -}}
 {{- printf "%s-kafka-bootstrap.%s.svc.%s:%d" $name $ns $domain $tlsPort -}}
 {{- else -}}
 {{- printf "%s-kafka-bootstrap.%s.svc.%s:%d" $name $ns $domain $plainPort -}}

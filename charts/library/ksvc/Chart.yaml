@@ -42,6 +42,8 @@ annotations:
     - kind: added
       description: Per-event bucket-notification queues with independent partitions, prefix/suffix filters, topic name templates, and sink services
     - kind: added
+      description: Authenticated Kafka bucket notifications for managed Strimzi and Redpanda, including SCRAM credential wiring, Write/Describe topic ACLs, and optional TLS (Experimental)
+    - kind: added
       description: Bucket notifications render one KafkaSource per enabled event and support TLS to the managed Kafka cluster
     - kind: added
       description: PingSources sink to the Kafka Broker when kafka.broker.enabled is true
@@ -58,7 +60,7 @@ annotations:
     - kind: added
       description: services.<key>.objectBuckets app bindings with envFrom or named env vars
     - kind: added
-      description: Ceph RGW bucket notifications to the chart-managed Kafka cluster, opt-in per S3 event (Experimental; plaintext/no-auth managed Kafka only)
+      description: Ceph RGW bucket notifications to the chart-managed Kafka cluster, opt-in per S3 event (Experimental)
     - kind: added
       description: Multi-service services map with per-service Knative Services, Deployments, and Flagger canaries
     - kind: added

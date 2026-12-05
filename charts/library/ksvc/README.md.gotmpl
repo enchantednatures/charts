@@ -595,13 +595,43 @@ remaining events are opt-in.
 Requirements:
 
 *   `kafka.cluster.enabled: true`
-*   `kafka.cluster.auth.type: none`
-*   `kafka.cluster.topics.create: true`
 *   `objectBuckets.<key>.objectStore.name` and `.namespace`
+*   Rook >= 1.17 for bucket notifications; Rook >= 1.18 for authenticated
+    notifications (`userSecretRef`/`passwordSecretRef`).
+*   For authenticated notifications, `kafka.cluster.auth.type: scram`. For TLS,
+    `kafka.cluster.tls.enabled: true`.
+*   `kafka.cluster.topics.create: true`, or pre-create the notification topics
+    and ACLs (or allow provider auto-create) when it is false.
 
-TLS is supported. Rook's `CephBucketTopic` Kafka endpoint has no CA field, so
-TLS notifications set `useSSL: true` and `disableVerifySSL: true`; the connection
-is encrypted but the RGW client does not verify the broker certificate.
+Kafka auth/TLS settings can be set once under `notifications` and overridden per
+event:
+
+| Field | Description |
+|-------|-------------|
+| `mechanism` | `PLAIN`, `SCRAM-SHA-256`, or `SCRAM-SHA-512`. Defaults to `SCRAM-SHA-512` when managed SCRAM is enabled. |
+| `userSecretRef` | `{name, key}` SecretKeySelector override for the Kafka username. Defaults to the chart-rendered Secret `<fullname>-object-bucket-kafka-auth` with key `user`. |
+| `passwordSecretRef` | `{name, key}` SecretKeySelector override for the Kafka password. Defaults to the managed `KafkaUser`/`User` password Secret with key `password`. |
+| `useSSL` | Defaults to `kafka.cluster.tls.enabled`. Redpanda with TLS enabled only exposes the TLS listener, so `false` is rejected there. |
+| `disableVerifySSL` | Defaults to `true` when `useSSL: true`. Rook's `CephBucketTopic` Kafka endpoint has no CA reference, so the RGW client cannot be given the chart CA. Set it to `false` only when the RGW pods already trust the Kafka CA. |
+
+The chart derives the managed username and password from the managed
+`KafkaUser`/`User`. To use a different mechanism (`PLAIN` or
+`SCRAM-SHA-256`), set both `userSecretRef` and `passwordSecretRef` to Secrets for
+a user you manage; the chart will not mix custom references with the managed
+SCRAM-SHA-512 user.
+
+mTLS is not supported for bucket notifications because Rook's Kafka endpoint has
+no client-certificate or key references.
+
+> [!WARNING]
+> With `useSSL: false`, Kafka credentials cross the RGW API in cleartext. Ceph
+> rejects topic creation unless RGW runs with
+> `rgw_allow_notification_secrets_in_cleartext=true`. Prefer TLS. Some Ceph
+> images also ship an older librdkafka that fails SCRAM against Kafka 4.x;
+> verify the RGW image against the broker version before relying on
+> authenticated notifications in production.
+
+This authenticated/TLS path is **Experimental** until it has live e2e coverage.
 
 ```yaml
 objectBuckets:
@@ -665,6 +695,77 @@ shortened by that label rule; `topicNameTemplate`/`topicName` control it.
 
 The legacy shape (`notifications.put.enabled: true` without `events`) is still
 accepted and is merged with `events`.
+
+#### Strimzi SCRAM + TLS
+
+```yaml
+objectBuckets:
+  uploads:
+    storageClassName: ceph-bucket
+    objectStore:
+      name: ceph-objectstore
+      namespace: rook-ceph
+    notifications:
+      enabled: true
+      sink: api
+      events:
+        put:
+          enabled: true
+          useSSL: true
+          disableVerifySSL: true
+
+kafka:
+  cluster:
+    enabled: true
+    provider: strimzi
+    auth:
+      type: scram
+    tls:
+      enabled: true
+      certManager:
+        # Use Strimzi's native CA instead of the chart-managed cert-manager
+        # chain. Omit this block to use cert-manager.
+        enabled: false
+```
+
+The chart creates the managed `KafkaUser` with `Write` and `Describe` ACLs on
+every notification topic, renders the username Secret, and references the
+managed password Secret from the `CephBucketTopic`.
+
+#### Redpanda SCRAM + TLS
+
+```yaml
+objectBuckets:
+  uploads:
+    storageClassName: ceph-bucket
+    objectStore:
+      name: ceph-objectstore
+      namespace: rook-ceph
+    notifications:
+      enabled: true
+      sink: api
+      events:
+        put:
+          enabled: true
+          useSSL: true
+          disableVerifySSL: true
+
+kafka:
+  cluster:
+    enabled: true
+    provider: redpanda
+    auth:
+      type: scram
+    tls:
+      enabled: true
+    redpanda:
+      sasl:
+        secretRef: redpanda-superusers
+```
+
+Redpanda TLS requires cert-manager. The Redpanda operator creates/adopts the
+per-user password Secret; the `users.txt` superuser Secret is separate and is
+still required for cluster administration.
 
 Ceph RGW does not emit read/GET events, and overwriting an object is reported as `s3:ObjectCreated:Put` (the same event as a new write). Use `put` for both creates and overwrites.
 

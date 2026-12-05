@@ -1,7 +1,7 @@
-# Migrating ksvc from 0.5.0 to 2.0.0
+# Migrating ksvc from 0.5.0 to 2.1.0
 
 This guide covers the breaking and behavior-changing values changes between the
-multi-service `v0.5.0` tag and the `2.0.0` release. It is written for consumers
+multi-service `v0.5.0` tag and the `2.1.0` release. It is written for consumers
 of the `ksvc` **library** chart; the `ksvc-app` wrapper exposes the same values
 surface.
 
@@ -21,6 +21,7 @@ to show the exact shape being replaced.
 | `0.10.0` | Managed Kafka and eventing | Optionally enable `kafka.cluster`, `kafka.broker` / `kafka.triggers`, and `kafka.sources.<key>.net`. |
 | `1.0.0` | API freeze | Remove `services.<key>.flagger.metrics.prometheusAddress`; `kafka.sources.<key>.topic` is optional; review `global.nameOverride`; review `objectBuckets` key lengths and `bucketRef` defaults. |
 | `2.0.0` | Managed Kafka topic ownership | Remove provider auto-create overrides (`auto_create_topics_enabled` / `auto.create.topics.enable`) while `kafka.cluster.topics.create: true`; rendering now fails. |
+| `2.1.0` | Authenticated bucket notifications | Optional. Set `objectBuckets.<key>.notifications.events.<event>.mechanism`, Secret refs, or TLS fields to target SCRAM-enabled managed Kafka. The authenticated/TLS path is Experimental and requires Rook >= 1.18 for Secret refs. |
 
 ## 0.5.0: multi-service values layout
 
@@ -725,6 +726,51 @@ does not validate provider auto-create settings.
 Managed Kafka installs are readiness-heavy. A cold cluster can take several
 minutes, so set the Flux `HelmRelease` (or Helm) install and upgrade timeouts to
 at least `10m`.
+
+## 2.1.0: authenticated and TLS bucket notifications
+
+Bucket notifications can now target a managed Kafka cluster with
+`kafka.cluster.auth.type: scram`, with or without TLS. The chart derives the
+managed Kafka username and password Secrets, renders the Rook
+`CephBucketTopic` auth fields, and grants the managed Kafka user `Write` and
+`Describe` ACLs on every notification topic. The authenticated/TLS path is
+**Experimental** until it has live e2e coverage.
+
+After:
+
+```yaml
+objectBuckets:
+  uploads:
+    storageClassName: ceph-bucket
+    objectStore:
+      name: ceph-objectstore
+      namespace: rook-ceph
+    notifications:
+      enabled: true
+      sink: api
+      events:
+        put:
+          enabled: true
+          useSSL: true
+
+kafka:
+  cluster:
+    enabled: true
+    auth:
+      type: scram
+    tls:
+      enabled: true
+```
+
+`useSSL` defaults to `kafka.cluster.tls.enabled`. When TLS is enabled,
+`disableVerifySSL` defaults to `true` because Rook has no Kafka CA reference for
+`CephBucketTopic`; set it to `false` only when the RGW pods already trust the
+chart-managed Kafka CA. With `useSSL: false`, RGW must run with
+`rgw_allow_notification_secrets_in_cleartext=true` because credentials cross the
+RGW API in cleartext. Authenticated notifications require Rook >= 1.18.
+
+`kafka.cluster.topics.create: false` is now supported for notifications when the
+topic and ACLs already exist (or provider auto-create is allowed).
 
 ## Verifying a migration
 

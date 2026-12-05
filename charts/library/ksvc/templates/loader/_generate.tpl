@@ -111,6 +111,10 @@ merged. We must apply defaults explicitly before rendering.
   {{- if eq .Values.kafka.cluster.auth.type "scram" }}
 ---
   {{- include "ksvc.class.kafkaUsers" . | nindent 0 }}
+    {{- if eq (include "ksvc.hasObjectBucketNotifications" .) "true" }}
+---
+  {{- include "ksvc.class.objectBucketKafkaAuthSecret" . | nindent 0 }}
+    {{- end }}
   {{- end }}
   {{- end }}
 
@@ -504,7 +508,15 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     "filter" (dict)
     "delivery" (dict "retry" 5 "backoffPolicy" "exponential" "backoffDelay" "PT1S")
     "dlq" (dict "enabled" false)
+    "mechanism" ""
+    "userSecretRef" (dict)
+    "passwordSecretRef" (dict)
+    "useSSL" false
+    "disableVerifySSL" false
   -}}
+  {{- $managedSASL := eq ($cluster.auth.type | default "none") "scram" -}}
+  {{- $derivedMechanism := "" -}}
+  {{- if $managedSASL -}}{{- $derivedMechanism = "SCRAM-SHA-512" -}}{{- end -}}
   {{- $buckets := .Values.objectBuckets | default dict -}}
   {{- if kindIs "map" $buckets -}}
   {{- range $bucketKey, $bucket := $buckets -}}
@@ -542,6 +554,60 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
       {{- if not $merged.topicNameTemplate -}}
         {{- $_ := set $merged "topicNameTemplate" ($raw.topicNameTemplate | default "{release}-{bucket}-{event}") -}}
       {{- end -}}
+      {{/* Auth/TLS settings may be set per bucket and overridden per event. */}}
+      {{- $mechanism := $raw.mechanism | default $derivedMechanism -}}
+      {{- if hasKey $eventRaw "mechanism" -}}
+        {{- $mechanism = $eventRaw.mechanism -}}
+      {{- end -}}
+      {{- $_ := set $merged "mechanism" $mechanism -}}
+      {{- $userRef := dict -}}
+      {{- if kindIs "map" ($raw.userSecretRef | default dict) -}}
+        {{- $userRef = deepCopy ($raw.userSecretRef | default dict) -}}
+      {{- end -}}
+      {{- $eventUserRef := $eventRaw.userSecretRef | default dict -}}
+      {{- if kindIs "map" $eventUserRef -}}
+        {{- $userRef = mustMergeOverwrite $userRef (deepCopy $eventUserRef) -}}
+      {{- end -}}
+      {{- $passwordRef := dict -}}
+      {{- if kindIs "map" ($raw.passwordSecretRef | default dict) -}}
+        {{- $passwordRef = deepCopy ($raw.passwordSecretRef | default dict) -}}
+      {{- end -}}
+      {{- $eventPasswordRef := $eventRaw.passwordSecretRef | default dict -}}
+      {{- if kindIs "map" $eventPasswordRef -}}
+        {{- $passwordRef = mustMergeOverwrite $passwordRef (deepCopy $eventPasswordRef) -}}
+      {{- end -}}
+      {{- if $managedSASL -}}
+        {{- if not $userRef.name -}}
+          {{- $_ := set $userRef "name" (include "ksvc.objectBucketKafkaAuthSecretName" $) -}}
+        {{- end -}}
+        {{- if not $userRef.key -}}
+          {{- $_ := set $userRef "key" "user" -}}
+        {{- end -}}
+        {{- if not $passwordRef.name -}}
+          {{- $_ := set $passwordRef "name" (include "ksvc.kafkaUserSecretName" $) -}}
+        {{- end -}}
+        {{- if not $passwordRef.key -}}
+          {{- $_ := set $passwordRef "key" "password" -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $_ := set $merged "userSecretRef" $userRef -}}
+      {{- $_ := set $merged "passwordSecretRef" $passwordRef -}}
+      {{- $useSSL := $cluster.tls.enabled -}}
+      {{- if hasKey $raw "useSSL" -}}
+        {{- $useSSL = $raw.useSSL -}}
+      {{- end -}}
+      {{- if hasKey $eventRaw "useSSL" -}}
+        {{- $useSSL = $eventRaw.useSSL -}}
+      {{- end -}}
+      {{- $_ := set $merged "useSSL" $useSSL -}}
+      {{- $disableVerifySSL := $useSSL -}}
+      {{- if hasKey $raw "disableVerifySSL" -}}
+        {{- $disableVerifySSL = $raw.disableVerifySSL -}}
+      {{- end -}}
+      {{- if hasKey $eventRaw "disableVerifySSL" -}}
+        {{- $disableVerifySSL = $eventRaw.disableVerifySSL -}}
+      {{- end -}}
+      {{- $_ := set $merged "disableVerifySSL" $disableVerifySSL -}}
       {{- $_ := set $events $eventName $merged -}}
     {{- end -}}
     {{- $_ := set $raw "enabled" $enabledAll -}}
@@ -559,7 +625,11 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
           {{- fail (printf "objectBuckets.%s.notifications.events.%s derives KafkaSource key %s, which collides with kafka.sources.%s" $bucketKey $eventName $sourceKey $sourceKey) -}}
         {{- end -}}
         {{- $topicName := include "ksvc.objectBucketNotificationTopicName" (dict "root" $ "bucketKey" $bucketKey "eventKey" $eventName) -}}
-        {{- $net := dict "tls" (dict "enabled" false) "sasl" (dict "enabled" false) -}}
+        {{- $sasl := dict "enabled" false -}}
+        {{- if $managedSASL -}}
+          {{- $sasl = dict "enabled" true "mechanism" "SCRAM-SHA-512" -}}
+        {{- end -}}
+        {{- $net := dict "tls" (dict "enabled" false) "sasl" $sasl -}}
         {{- if $cluster.tls.enabled -}}
           {{- $netTLS := dict
             "enabled" true

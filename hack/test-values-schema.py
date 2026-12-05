@@ -312,6 +312,41 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "is not one of",
     ),
     (
+        "invalid object bucket notification mechanism",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {"put": {"enabled": True, "mechanism": "SCRAM"}},
+            },
+        ),
+        "is not one of",
+    ),
+    (
+        "object bucket notification Secret ref requires a name",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {
+                    "put": {"enabled": True, "userSecretRef": {"key": "user"}}
+                },
+            },
+        ),
+        "'name' is a required property",
+    ),
+    (
+        "object bucket notification useSSL must be boolean",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {"put": {"enabled": True, "useSSL": "yes"}},
+            },
+        ),
+        "'yes' is not of type 'boolean'",
+    ),
+    (
         "invalid object bucket binding mode",
         mutate(
             ["services", "api", "objectBuckets"],
@@ -362,6 +397,33 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
                         "enabled": True,
                         "filter": {"keyFilters": [{"name": "prefix", "value": "uploads/"}]},
                     }
+                },
+            },
+        ),
+    ),
+    (
+        "object bucket notification Kafka auth and TLS",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "objectStore": {"name": "ceph-objectstore", "namespace": "rook-ceph"},
+                "notifications": {
+                    "enabled": True,
+                    "sink": "api",
+                    "mechanism": "SCRAM-SHA-512",
+                    "useSSL": True,
+                    "disableVerifySSL": False,
+                    "events": {
+                        "put": {
+                            "enabled": True,
+                            "userSecretRef": {"name": "kafka-auth", "key": "user"},
+                            "passwordSecretRef": {
+                                "name": "kafka-auth",
+                                "key": "password",
+                            },
+                        }
+                    },
                 },
             },
         ),

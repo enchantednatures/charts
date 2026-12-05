@@ -1,0 +1,377 @@
+suite: bucket notification Kafka auth tests
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  objectBuckets.uploads.storageClassName: ceph-bucket
+  objectBuckets.uploads.objectStore.name: ceph-objectstore
+  objectBuckets.uploads.objectStore.namespace: rook-ceph
+  objectBuckets.uploads.notifications.enabled: true
+  objectBuckets.uploads.notifications.sink: api
+  objectBuckets.uploads.notifications.events.put.enabled: true
+  objectBuckets.uploads.notifications.events.delete.enabled: false
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: renders the managed Strimzi SCRAM credentials without TLS
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.auth.type: scram
+    documentSelector:
+      path: kind
+      value: CephBucketTopic
+    asserts:
+      - equal:
+          path: spec.endpoint.kafka.uri
+          value: kafka://test-release-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9092
+      - equal:
+          path: spec.endpoint.kafka.useSSL
+          value: false
+      - notExists:
+          path: spec.endpoint.kafka.disableVerifySSL
+      - equal:
+          path: spec.endpoint.kafka.mechanism
+          value: SCRAM-SHA-512
+      - equal:
+          path: spec.endpoint.kafka.userSecretRef.name
+          value: test-release-object-bucket-kafka-auth
+      - equal:
+          path: spec.endpoint.kafka.userSecretRef.key
+          value: user
+      - equal:
+          path: spec.endpoint.kafka.passwordSecretRef.name
+          value: test-release-kafka-user
+      - equal:
+          path: spec.endpoint.kafka.passwordSecretRef.key
+          value: password
+
+  - it: renders the managed username Secret and KafkaSource SASL wiring
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+    asserts:
+      - equal:
+          path: stringData.user
+          value: test-release-kafka-user
+        documentSelector:
+          path: metadata.name
+          value: test-release-object-bucket-kafka-auth
+      - equal:
+          path: spec.net.sasl.enable
+          value: true
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-put-kafka-source
+      - equal:
+          path: spec.net.sasl.type.secretKeyRef.name
+          value: test-release-s3-uploads-put-kafka-sasl-type
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-put-kafka-source
+      - equal:
+          path: spec.net.sasl.user.secretKeyRef.name
+          value: test-release-s3-uploads-put-kafka-sasl-type
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-put-kafka-source
+      - equal:
+          path: spec.net.sasl.password.secretKeyRef.name
+          value: test-release-kafka-user
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-put-kafka-source
+
+  - it: renders Strimzi SCRAM with TLS
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+    documentSelector:
+      path: kind
+      value: CephBucketTopic
+    asserts:
+      - equal:
+          path: spec.endpoint.kafka.uri
+          value: kafka://test-release-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9093
+      - equal:
+          path: spec.endpoint.kafka.useSSL
+          value: true
+      - equal:
+          path: spec.endpoint.kafka.disableVerifySSL
+          value: true
+      - equal:
+          path: spec.endpoint.kafka.mechanism
+          value: SCRAM-SHA-512
+      - equal:
+          path: spec.endpoint.kafka.userSecretRef.name
+          value: test-release-object-bucket-kafka-auth
+      - equal:
+          path: spec.endpoint.kafka.passwordSecretRef.name
+          value: test-release-kafka-user
+
+  - it: allows a Strimzi notification to opt into the plaintext listener when TLS is enabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      kafka.cluster.tls.enabled: true
+      objectBuckets.uploads.notifications.events.put.useSSL: false
+    documentSelector:
+      path: kind
+      value: CephBucketTopic
+    asserts:
+      - equal:
+          path: spec.endpoint.kafka.uri
+          value: kafka://test-release-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9092
+      - equal:
+          path: spec.endpoint.kafka.useSSL
+          value: false
+      - notExists:
+          path: spec.endpoint.kafka.disableVerifySSL
+
+  - it: renders Redpanda SCRAM without TLS
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.auth.type: scram
+      kafka.cluster.redpanda.sasl.secretRef: redpanda-superusers
+    documentSelector:
+      path: kind
+      value: CephBucketTopic
+    asserts:
+      - equal:
+          path: spec.endpoint.kafka.uri
+          value: kafka://test-release-kafka.test-ns.svc.cluster.local:9093
+      - equal:
+          path: spec.endpoint.kafka.useSSL
+          value: false
+      - equal:
+          path: spec.endpoint.kafka.mechanism
+          value: SCRAM-SHA-512
+      - equal:
+          path: spec.endpoint.kafka.userSecretRef.name
+          value: test-release-object-bucket-kafka-auth
+      - equal:
+          path: spec.endpoint.kafka.passwordSecretRef.name
+          value: test-release-kafka-user
+
+  - it: renders Redpanda SCRAM with TLS
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.auth.type: scram
+      kafka.cluster.redpanda.sasl.secretRef: redpanda-superusers
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+    documentSelector:
+      path: kind
+      value: CephBucketTopic
+    asserts:
+      - equal:
+          path: spec.endpoint.kafka.uri
+          value: kafka://test-release-kafka.test-ns.svc.cluster.local:9093
+      - equal:
+          path: spec.endpoint.kafka.useSSL
+          value: true
+      - equal:
+          path: spec.endpoint.kafka.disableVerifySSL
+          value: true
+      - equal:
+          path: spec.endpoint.kafka.mechanism
+          value: SCRAM-SHA-512
+      - equal:
+          path: spec.endpoint.kafka.userSecretRef.name
+          value: test-release-object-bucket-kafka-auth
+      - equal:
+          path: spec.endpoint.kafka.passwordSecretRef.name
+          value: test-release-kafka-user
+
+  - it: grants Write and Describe on the notification topic to the managed Strimzi user
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+    documentSelector:
+      path: kind
+      value: KafkaUser
+    asserts:
+      - equal:
+          path: spec.authorization.acls[0].resource.type
+          value: topic
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: test-release-uploads-put
+      - equal:
+          path: spec.authorization.acls[0].operations
+          value: [Read, Describe, Write]
+      - equal:
+          path: spec.authorization.acls[1].resource.type
+          value: group
+      - equal:
+          path: spec.authorization.acls[1].resource.name
+          value: test-release-s3-uploads-put-consumers
+
+  - it: deduplicates ACLs when a source and a notification share a topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      kafka.sources.events.topic: test-release-uploads-put
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.sasl.enabled: true
+      kafka.sources.events.dlq.enabled: false
+    documentSelector:
+      path: kind
+      value: KafkaUser
+    asserts:
+      - lengthEqual:
+          path: spec.authorization.acls
+          count: 3
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: test-release-uploads-put
+      - equal:
+          path: spec.authorization.acls[0].operations
+          value: [Read, Describe, Write]
+
+  - it: grants Write and Describe on the notification topic to the managed Redpanda user
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.auth.type: scram
+      kafka.cluster.redpanda.sasl.secretRef: redpanda-superusers
+    documentSelector:
+      path: kind
+      value: User
+    asserts:
+      - equal:
+          path: spec.authorization.acls[0].resource.type
+          value: topic
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: test-release-uploads-put
+      - equal:
+          path: spec.authorization.acls[0].operations
+          value: [Read, Describe, Write]
+
+  - it: grants notification topic ACLs when the chart does not create topics
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      kafka.cluster.topics.create: false
+    documentSelector:
+      path: kind
+      value: KafkaUser
+    asserts:
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: test-release-uploads-put
+      - equal:
+          path: spec.authorization.acls[0].operations
+          value: [Read, Describe, Write]
+      - not: true
+        containsDocument:
+          kind: KafkaTopic
+
+  - it: accepts custom Secret refs and a non-default mechanism
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      objectBuckets.uploads.notifications.events.put.mechanism: SCRAM-SHA-256
+      objectBuckets.uploads.notifications.events.put.userSecretRef.name: custom-kafka-auth
+      objectBuckets.uploads.notifications.events.put.userSecretRef.key: username
+      objectBuckets.uploads.notifications.events.put.passwordSecretRef.name: custom-kafka-auth
+      objectBuckets.uploads.notifications.events.put.passwordSecretRef.key: password
+    documentSelector:
+      path: kind
+      value: CephBucketTopic
+    asserts:
+      - equal:
+          path: spec.endpoint.kafka.mechanism
+          value: SCRAM-SHA-256
+      - equal:
+          path: spec.endpoint.kafka.userSecretRef.name
+          value: custom-kafka-auth
+      - equal:
+          path: spec.endpoint.kafka.userSecretRef.key
+          value: username
+      - equal:
+          path: spec.endpoint.kafka.passwordSecretRef.name
+          value: custom-kafka-auth
+
+  - it: inherits auth settings from the notifications block
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      objectBuckets.uploads.notifications.mechanism: SCRAM-SHA-256
+      objectBuckets.uploads.notifications.userSecretRef.name: bucket-kafka-auth
+      objectBuckets.uploads.notifications.passwordSecretRef.name: bucket-kafka-password
+    documentSelector:
+      path: kind
+      value: CephBucketTopic
+    asserts:
+      - equal:
+          path: spec.endpoint.kafka.mechanism
+          value: SCRAM-SHA-256
+      - equal:
+          path: spec.endpoint.kafka.userSecretRef.name
+          value: bucket-kafka-auth
+      - equal:
+          path: spec.endpoint.kafka.passwordSecretRef.name
+          value: bucket-kafka-password
+
+  - it: rejects the managed user with a non-SCRAM-SHA-512 mechanism
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      objectBuckets.uploads.notifications.events.put.mechanism: PLAIN
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.mechanism=PLAIN cannot use the managed Kafka user, which is SCRAM-SHA-512; set both userSecretRef and passwordSecretRef to custom Secrets or use SCRAM-SHA-512"
+
+  - it: rejects a partial custom Secret ref pair
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      objectBuckets.uploads.notifications.events.put.mechanism: SCRAM-SHA-256
+      objectBuckets.uploads.notifications.events.put.userSecretRef.name: custom-kafka-auth
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.mechanism=SCRAM-SHA-256 cannot use the managed Kafka user, which is SCRAM-SHA-512; set both userSecretRef and passwordSecretRef to custom Secrets or use SCRAM-SHA-512"
+
+  - it: rejects auth fields when managed auth is disabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: none
+      objectBuckets.uploads.notifications.events.put.mechanism: SCRAM-SHA-512
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put sets Kafka authentication fields but kafka.cluster.auth.type=none; enable SCRAM or remove mechanism/userSecretRef/passwordSecretRef"
+
+  - it: rejects useSSL without a TLS listener
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.events.put.useSSL: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.useSSL=true requires kafka.cluster.tls.enabled=true"
+
+  - it: rejects disableVerifySSL without useSSL
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.events.put.disableVerifySSL: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.disableVerifySSL requires useSSL=true"
+
+  - it: rejects plaintext notifications on a TLS-only Redpanda cluster
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.auth.type: scram
+      kafka.cluster.redpanda.sasl.secretRef: redpanda-superusers
+      kafka.cluster.tls.enabled: true
+      objectBuckets.uploads.notifications.events.put.useSSL: false
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.useSSL=false is not supported for Redpanda with kafka.cluster.tls.enabled=true; Redpanda exposes only the TLS listener, so set useSSL=true"
