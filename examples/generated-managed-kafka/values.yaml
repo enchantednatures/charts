@@ -135,9 +135,6 @@ kafka:
           limits:
             cpu: "2"
             memory: "2.5Gi"
-        config:
-          cluster:
-            auto_create_topics_enabled: true
         console:
           enabled: false
         monitoring:
