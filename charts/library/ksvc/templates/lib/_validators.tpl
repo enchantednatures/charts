@@ -176,11 +176,38 @@ Call this from the loader to catch misconfigurations early.
             {{- if not $.Values.kafka.cluster.enabled -}}
               {{- fail (printf "objectBuckets.%s.notifications.events.%s requires kafka.cluster.enabled=true; notifications currently support only the chart-managed Kafka cluster" $key $eventKey) -}}
             {{- end -}}
-            {{- if ne $.Values.kafka.cluster.auth.type "none" -}}
-              {{- fail (printf "objectBuckets.%s.notifications.events.%s requires kafka.cluster.auth.type=none; authenticated Kafka notifications are not supported yet" $key $eventKey) -}}
+            {{- $authType := $.Values.kafka.cluster.auth.type | default "none" -}}
+            {{- $provider := $.Values.kafka.cluster.provider | default "strimzi" -}}
+            {{- $clusterTLS := $.Values.kafka.cluster.tls.enabled -}}
+            {{- $mechanism := $notification.mechanism | default "" -}}
+            {{- $userRef := $notification.userSecretRef | default dict -}}
+            {{- $passwordRef := $notification.passwordSecretRef | default dict -}}
+            {{- $userName := $userRef.name | default "" -}}
+            {{- $passwordName := $passwordRef.name | default "" -}}
+            {{- $useSSL := $notification.useSSL | default false -}}
+            {{- if eq $authType "none" -}}
+              {{- if or $mechanism $userName $passwordName -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s sets Kafka authentication fields but kafka.cluster.auth.type=none; enable SCRAM or remove mechanism/userSecretRef/passwordSecretRef" $key $eventKey) -}}
+              {{- end -}}
+            {{- else if eq $authType "scram" -}}
+              {{- if not (has $mechanism (list "PLAIN" "SCRAM-SHA-256" "SCRAM-SHA-512")) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.mechanism must be one of PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 (got %v)" $key $eventKey $mechanism) -}}
+              {{- end -}}
+              {{- $managedUserRef := and (eq $userName (include "ksvc.objectBucketKafkaAuthSecretName" $)) (eq ($userRef.key | default "user") "user") -}}
+              {{- $managedPasswordRef := and (eq $passwordName (include "ksvc.kafkaUserSecretName" $)) (eq ($passwordRef.key | default "password") "password") -}}
+              {{- if and (ne $mechanism "SCRAM-SHA-512") (or $managedUserRef $managedPasswordRef) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.mechanism=%s cannot use the managed Kafka user, which is SCRAM-SHA-512; set both userSecretRef and passwordSecretRef to custom Secrets or use SCRAM-SHA-512" $key $eventKey $mechanism) -}}
+              {{- end -}}
             {{- end -}}
-            {{- if not $.Values.kafka.cluster.topics.create -}}
-              {{- fail (printf "objectBuckets.%s.notifications.events.%s requires kafka.cluster.topics.create=true so the chart can create the Kafka topic" $key $eventKey) -}}
+            {{- if $useSSL -}}
+              {{- if not $clusterTLS -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.useSSL=true requires kafka.cluster.tls.enabled=true" $key $eventKey) -}}
+              {{- end -}}
+            {{- else if and $clusterTLS (eq $provider "redpanda") -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.useSSL=false is not supported for Redpanda with kafka.cluster.tls.enabled=true; Redpanda exposes only the TLS listener, so set useSSL=true" $key $eventKey) -}}
+            {{- end -}}
+            {{- if and $notification.disableVerifySSL (not $useSSL) -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.disableVerifySSL requires useSSL=true" $key $eventKey) -}}
             {{- end -}}
             {{- if and $.Values.kafka.cluster.tls.enabled $.Values.kafka.cluster.tls.certManager.clientAuth -}}
               {{- fail (printf "objectBuckets.%s.notifications.events.%s is not supported with kafka.cluster.tls.certManager.clientAuth=true; RGW needs a client certificate for mTLS" $key $eventKey) -}}

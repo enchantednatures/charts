@@ -125,7 +125,7 @@ jobs:
             install_object_bucket_crds: true
             install_rook_crds: true
           - example: object-bucket-notifications
-            install_kafka_crds: false
+            install_kafka_crds: true
             install_strimzi_crds: true
             install_cnpg_crds: false
             install_flagger_crds: false

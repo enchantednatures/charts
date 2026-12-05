@@ -120,10 +120,15 @@ group ACL per distinct effective consumer group.
 {{- define "ksvc.class.kafkaRedpandaUser" -}}
 {{- $topics := dict -}}
 {{- $groups := dict -}}
+{{- $notificationTopics := dict -}}
+{{- include "ksvc.collectObjectBucketNotificationTopics" (dict "root" . "topics" $notificationTopics) -}}
 {{- range $key, $source := .Values.kafka.sources -}}
 {{- $_ := set $topics $source.topic true -}}
 {{- $group := default (include "ksvc.kafkaConsumerGroup" (dict "root" $ "key" $key)) $source.consumerGroup -}}
 {{- $_ := set $groups $group true -}}
+{{- end -}}
+{{- range $topic, $_ := $notificationTopics -}}
+{{- $_ := set $topics $topic true -}}
 {{- end -}}
 {{- $acls := list -}}
 {{- range $topic, $_ := $topics -}}

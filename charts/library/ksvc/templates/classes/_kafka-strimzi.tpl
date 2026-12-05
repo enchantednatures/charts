@@ -118,10 +118,24 @@ spec:
 {{- define "ksvc.class.kafkaStrimziUser" -}}
 {{- $topics := dict -}}
 {{- $groups := dict -}}
+{{- $notificationTopics := dict -}}
+{{- include "ksvc.collectObjectBucketNotificationTopics" (dict "root" . "topics" $notificationTopics) -}}
 {{- range $key, $source := .Values.kafka.sources -}}
-{{- $_ := set $topics $source.topic true -}}
+{{- $ops := index $topics $source.topic | default dict -}}
+{{- $_ := set $ops "Read" true -}}
+{{- $_ := set $ops "Describe" true -}}
+{{- if hasKey $notificationTopics $source.topic -}}
+{{- $_ := set $ops "Write" true -}}
+{{- end -}}
+{{- $_ := set $topics $source.topic $ops -}}
 {{- $group := default (include "ksvc.kafkaConsumerGroup" (dict "root" $ "key" $key)) $source.consumerGroup -}}
 {{- $_ := set $groups $group true -}}
+{{- end }}
+{{- range $topic, $_ := $notificationTopics -}}
+{{- $ops := index $topics $topic | default dict -}}
+{{- $_ := set $ops "Describe" true -}}
+{{- $_ := set $ops "Write" true -}}
+{{- $_ := set $topics $topic $ops -}}
 {{- end }}
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaUser
@@ -138,14 +152,21 @@ spec:
     type: simple
     acls:
     {{- if or $topics $groups }}
-      {{- range $topic, $_ := $topics }}
+      {{- range $topic, $ops := $topics }}
       - resource:
           type: topic
           name: {{ $topic }}
           patternType: literal
         operations:
+          {{- if hasKey $ops "Read" }}
           - Read
+          {{- end }}
+          {{- if hasKey $ops "Describe" }}
           - Describe
+          {{- end }}
+          {{- if hasKey $ops "Write" }}
+          - Write
+          {{- end }}
         host: "*"
       {{- end }}
       {{- range $group, $_ := $groups }}

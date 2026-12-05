@@ -2,5 +2,5 @@ dependencies:
 - name: ksvc
   repository: file://..
   version: 2.1.0
-digest: sha256:placeholder
-generated: "2026-12-05T00:00:00Z"
+digest: sha256:fc84af98caa6d41a0e445a5c8394b35249e85102e4b633220111961739f427e8
+generated: "2026-12-05T04:34:29.868080487Z"
