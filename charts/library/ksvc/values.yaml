@@ -50,13 +50,41 @@ global:
 #   objectStore: optional Rook CephObjectStore identity used by bucket
 #     notifications. name and namespace are required when notifications are
 #     enabled.
-#   notifications: optional map of bucket notifications keyed by S3 event:
-#     put, post, copy, multipart, delete, or delete-marker. Each entry is
-#     opt-in with `enabled: true`, supports `filter`, and creates a Kafka
-#     topic on the chart-managed cluster. This feature is Experimental:
-#     notifications currently require kafka.cluster.enabled=true,
-#     kafka.cluster.auth.type=none, and kafka.cluster.tls.enabled=false.
-#     See issue #137 for authenticated and TLS notification support.
+#   notifications: optional bucket notifications. Set `enabled: true` to turn
+#     them on; `put` and `delete` are then enabled by default and the other
+#     events are opt-in. Each event has its own queue settings:
+#       events.<event>.enabled     (bool)
+#       events.<event>.partitions  (default: kafka.cluster.topics.partitions)
+#       events.<event>.prefix      (S3 key prefix filter)
+#       events.<event>.suffix      (S3 key suffix filter)
+#       events.<event>.sink        (services key; defaults to notifications.sink)
+#       events.<event>.topicNameTemplate (default "{release}-{bucket}-{event}")
+#     Supported events: put, post, copy, multipart, delete, delete-marker.
+#     A KafkaSource per enabled event sinks the queue directly to `sink`.
+#
+#     Kafka auth/TLS settings (Experimental) may be set once under
+#     `notifications` and overridden per event:
+#       mechanism         PLAIN, SCRAM-SHA-256, or SCRAM-SHA-512. Defaults to
+#                         SCRAM-SHA-512 when kafka.cluster.auth.type=scram.
+#       userSecretRef     SecretKeySelector override ({name, key}) for the
+#                         Kafka username; defaults to the chart-rendered
+#                         managed-user Secret.
+#       passwordSecretRef SecretKeySelector override ({name, key}); defaults
+#                         to the managed KafkaUser/User password Secret.
+#       useSSL            defaults to kafka.cluster.tls.enabled. Redpanda with
+#                         TLS enabled only exposes the TLS listener.
+#       disableVerifySSL  defaults to true when useSSL=true. Rook's
+#                         CephBucketTopic has no Kafka CA reference, so set
+#                         this to false only when the RGW pods already trust
+#                         the Kafka CA.
+#     Requires kafka.cluster.enabled=true. Rook >=1.17 is required for
+#     `mechanism`; Rook >=1.18 is required for `userSecretRef`/
+#     `passwordSecretRef`. SCRAM with useSSL=false sends credentials over the
+#     RGW API in cleartext and requires
+#     rgw_allow_notification_secrets_in_cleartext=true on RGW. With
+#     kafka.cluster.topics.create=false, the notification topic and ACLs must
+#     already exist (or provider auto-create must be allowed). This feature is
+#     Experimental until the authenticated/TLS path has live e2e coverage.
 #
 # Prerequisites (NOT created by this chart): the ObjectBucketClaim CRDs
 # (lib-bucket-provisioner), a bucket StorageClass, and — for notifications —
@@ -70,12 +98,17 @@ global:
 #         name: ceph-objectstore
 #         namespace: rook-ceph
 #       notifications:
-#         put:
-#           enabled: true
-#           filter:
-#             keyFilters:
-#               - name: prefix
-#                 value: uploads/
+#         enabled: true
+#         events:
+#           put:
+#             enabled: true
+#             partitions: 3
+#             prefix: uploads/
+#             sink: api
+#           delete:
+#             enabled: true
+#             suffix: .log
+#             sink: audit
 # =============================================================================
 # -- Map of ObjectBucketClaim entries, keyed by an arbitrary bucket name. Each
 # key renders an ObjectBucketClaim named `<release>-<key>`; see the
@@ -622,8 +655,33 @@ kafka:
     tls:
       # -- Enable the internal TLS listener.
       enabled: false
+      # cert-manager integration for the managed Kafka TLS chain. When
+      # enabled, the chart creates a self-signed Issuer, a CA Certificate, and
+      # a CA Issuer, then asks the provider to issue broker certificates from
+      # that CA. Requires cert-manager and (for Strimzi) a Strimzi version
+      # that supports clusterCa.type=cert-manager.
+      certManager:
+        # -- Generate the managed Kafka TLS chain with cert-manager.
+        enabled: true
+        # Optional pre-existing issuer for the CA certificate. When empty, the
+        # chart creates a self-signed Issuer.
+        issuerRef:
+          # -- Name of the cert-manager Issuer/ClusterIssuer for the CA.
+          name: ""
+          # -- Kind of the cert-manager issuer (`Issuer` or `ClusterIssuer`).
+          kind: ClusterIssuer
+          # -- API group of the cert-manager issuer.
+          group: cert-manager.io
+        # -- Override the generated CA Secret name (`<fullname>-kafka-ca`).
+        caSecretName: ""
+        # -- Override the generated CA Issuer name (`<fullname>-kafka-ca-issuer`).
+        caIssuerName: ""
+        # -- Also issue a client certificate for mTLS (KafkaSource and app).
+        clientAuth: false
     auth:
-      # -- Managed authentication type (`none` or `scram`).
+      # -- Managed authentication type (`none` or `scram`). With `scram`, the
+      # chart creates the managed KafkaUser/User and uses its SCRAM-SHA-512
+      # credentials for KafkaSources and authenticated bucket notifications.
       type: none
       # -- Managed username. Defaults to `<fullname>-kafka-user`.
       username: ""
@@ -632,7 +690,9 @@ kafka:
       # managed topic lifecycle: enabling provider auto-create (Redpanda
       # `auto_create_topics_enabled` or Strimzi `auto.create.topics.enable`)
       # while this is true fails rendering. Each topic adds a Topic/KafkaTopic
-      # readiness gate to the Helm release.
+      # readiness gate to the Helm release. When false, bucket-notification
+      # topics and ACLs must already exist (or provider auto-create must be
+      # allowed).
       create: true
       # -- Partition count for created topics.
       partitions: 3

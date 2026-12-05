@@ -103,12 +103,13 @@ docker exec "$node" bash -c "
   echo \"loop device: \$loop\"
 "
 
-say "Installing Knative Serving, Rook, and ObjectBucketClaim CRDs"
-# The example renders Knative Services, but the notification path does not
-# need the Serving controller; CRDs are enough for the install to apply.
-# The Rook chart is installed with crds.enabled=false so it does not try to
-# adopt these raw-applied CRDs.
+say "Installing Knative Serving/KafkaSource, Rook, and ObjectBucketClaim CRDs"
+# The example renders Knative Services and one KafkaSource per notification,
+# but the notification path does not need either controller; CRDs are enough
+# for the install to apply. The Rook chart is installed with crds.enabled=false
+# so it does not try to adopt these raw-applied CRDs.
 make install-knative
+make install-kafka
 make install-rook-crds
 make install-object-bucket
 

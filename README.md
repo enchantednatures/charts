@@ -51,7 +51,9 @@ the cluster. Most `make install-*` targets install **CRDs only** — enough for
 (`install-kyverno` is the exception and installs the controller via Helm). Use
 the real operators for an actual install. Managed Kafka (`kafka.cluster.enabled`)
 needs Strimzi >= 1.0 on Kubernetes >= 1.32, or the Redpanda operator >= 26.2;
-Redpanda TLS also requires cert-manager. `make install-strimzi-crds` and
+managed Kafka TLS (Strimzi or Redpanda) requires cert-manager when
+`kafka.cluster.tls.certManager.enabled: true`. Authenticated bucket
+notifications require Rook >= 1.18. `make install-strimzi-crds` and
 `make install-redpanda-crds` install CRDs only; `hack/install-strimzi-operator.sh`
 and `hack/install-redpanda-operator.sh` install the operators for Kind e2e.
 `hack/install-kafka-source-controller.sh` installs the KafkaSource controller
@@ -76,8 +78,8 @@ The chart owns managed topic lifecycle; do not enable provider auto-create while
 | [Prometheus Operator](https://github.com/prometheus-operator/prometheus-operator) CRDs | `postgres.monitoring.enabled` (default `true` when Postgres is enabled) | Renders `PodMonitor` and `PrometheusRule`. Disable monitoring if the CRDs are absent. A Prometheus instance is also required by Flagger. |
 | [Dragonfly Operator](https://github.com/dragonflydb/dragonfly-operator) | `dragonfly.enabled` | Provides the `Dragonfly` CR (`dragonflydb.io/v1alpha1`). |
 | [Flagger](https://flagger.app/) | `services.<key>.flagger.enabled` | Renders `Canary`; must be configured with the Knative provider and a metrics provider. Defaults assume Prometheus at `prometheus.observability.svc.cluster.local:9090` and the k6 load tester at `k6-loadtester.flagger-system` (load tests can be disabled). |
-| [Rook-Ceph](https://rook.io/) (CephObjectStore + RGW) and the [lib-bucket-provisioner](https://github.com/kube-object-storage/lib-bucket-provisioner) CRDs | `objectBuckets`, bucket notifications | The chart renders `ObjectBucketClaim` and, for notifications, `CephBucketTopic`/`CephBucketNotification`. Requires an existing bucket `StorageClass` (for example `provisioner: rook-ceph.ceph.rook.io/bucket`), a reachable RGW endpoint, and — for notifications — the Rook notification CRDs (`make install-rook-crds`). Notifications currently support only the chart-managed Kafka cluster with auth/TLS disabled; see issue #137. |
-| [cert-manager](https://cert-manager.io/) | `postgres.certManager.enabled`, `dragonfly.tls.certManager.enabled` | Optional; renders `Certificate` resources. Without it, supply the TLS Secrets yourself. |
+| [Rook-Ceph](https://rook.io/) (CephObjectStore + RGW) and the [lib-bucket-provisioner](https://github.com/kube-object-storage/lib-bucket-provisioner) CRDs | `objectBuckets`, bucket notifications | The chart renders `ObjectBucketClaim` and, for notifications, `CephBucketTopic`/`CephBucketNotification`. Requires an existing bucket `StorageClass` (for example `provisioner: rook-ceph.ceph.rook.io/bucket`), a reachable RGW endpoint, and — for notifications — the Rook notification CRDs (`make install-rook-crds`). Notifications support the managed Kafka cluster with plaintext or SCRAM authentication and optional TLS. Authenticated notifications require Rook >= 1.18 and are Experimental; see the [ksvc README](charts/library/ksvc/README.md#bucket-notifications-kafka) for CA-trust, cleartext-secret, and librdkafka prerequisites. |
+| [cert-manager](https://cert-manager.io/) | `postgres.certManager.enabled`, `dragonfly.tls.certManager.enabled`, `kafka.cluster.tls.certManager` | Optional; renders `Certificate` and `Issuer` resources. Without it, supply the TLS Secrets yourself. |
 | [Kyverno](https://kyverno.io/) >= 1.16 | `kyverno.enabled` | Optional admission guardrails (`NamespacedValidatingPolicy`). Use `policies.kyverno.io/v1` on Kyverno >= 1.17. |
 | A default StorageClass (or an explicit `storageClassName`) | `postgres.enabled`, `dragonfly.snapshot` | PVCs for Postgres instance volumes and Dragonfly snapshots. |
 
@@ -89,7 +91,7 @@ requires Kubernetes >= 1.32; the Strimzi e2e job pins a Kind 1.32 node image.
 
 ### Compatibility matrix
 
-This matrix targets the `ksvc` **2.0.0** line and the `ksvc-app` wrapper. Both
+This matrix targets the `ksvc` **2.1.0** line and the `ksvc-app` wrapper. Both
 charts expose the same values surface; `ksvc-app` pins a matching published
 `ksvc` release.
 
@@ -109,7 +111,7 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | Strimzi | 1.3.0 | `kafka.strimzi.io/v1` | Managed Kafka only; requires Kubernetes >= 1.32. |
 | Redpanda operator | 26.2.5 | `cluster.redpanda.com/v1alpha2` | Managed Kafka only; TLS requires cert-manager. |
 | lib-bucket-provisioner | commit `be094b8c7ee9aa948aeaaa7ff6ee6e5f359393ad` (master) | `objectbucket.io/v1alpha1` | The only release tag (`kubernetes-v1.14.1`) ships an `apiextensions.k8s.io/v1beta1` CRD, which Kubernetes >= 1.22 no longer serves. The Makefile therefore pins the master commit that renders `apiextensions.k8s.io/v1`. |
-| Rook | v1.21.1 (CI CRDs) | `ceph.rook.io/v1` | Bucket notifications render `CephBucketTopic`/`CephBucketNotification`; install them with `make install-rook-crds`. The Rook operator must be running. v1 notifications use the plaintext, unauthenticated managed Kafka listener; auth/TLS is tracked in issue #137. |
+| Rook | v1.21.1 (CI CRDs) | `ceph.rook.io/v1`; >= 1.18 for authenticated notifications | Bucket notifications render `CephBucketTopic`/`CephBucketNotification`; install them with `make install-rook-crds`. The Rook operator must be running. Notifications support plaintext or SCRAM authentication with optional TLS; the authenticated/TLS path is Experimental. |
 
 ### Rendered CRD API versions
 
@@ -129,7 +131,7 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | `kafka.strimzi.io/v1` | Kafka, KafkaNodePool, KafkaTopic, KafkaUser |
 | `cluster.redpanda.com/v1alpha2` | Redpanda, Topic, User |
 | `policies.kyverno.io/v1beta1` or `policies.kyverno.io/v1` | NamespacedValidatingPolicy (configurable via `kyverno.scaling.apiVersion`) |
-| `cert-manager.io/v1` | Certificate |
+| `cert-manager.io/v1` | Certificate, Issuer |
 | `apps/v1` | Deployment (Deployment workload) |
 | `policy/v1` | PodDisruptionBudget (Deployment workload) |
 

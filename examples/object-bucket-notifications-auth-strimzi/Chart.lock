@@ -1,0 +1,6 @@
+dependencies:
+- name: ksvc
+  repository: file://../../charts/library/ksvc
+  version: 2.1.0
+digest: sha256:50f76283a43b4281836fb072a3a65b68ec6097d255289202352a69c60b34d0c8
+generated: "2026-12-05T04:38:16.854412166Z"

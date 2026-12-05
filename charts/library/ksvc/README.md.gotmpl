@@ -142,7 +142,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 | Flagger canary | Stable | Follows the versioning policy. |
 | Object buckets (`objectBuckets`) | Stable | Follows the versioning policy. |
 | App bucket access (`services.<key>.objectBuckets`) | Stable | Follows the versioning policy. |
-| Bucket notifications (`objectBuckets.<key>.notifications`) | Experimental | Plaintext, unauthenticated managed Kafka only; auth/TLS tracked in issue #137. |
+| Bucket notifications (`objectBuckets.<key>.notifications`) | Experimental | Per-event queues on the managed Kafka cluster with independent partitions, prefix/suffix filters, sink services, and topic name templates. TLS is supported; auth is not yet. |
 | PingSource | Stable | Follows the versioning policy. |
 | KafkaSource and DLQ | Stable | Follows the versioning policy. |
 | cert-manager integration | Stable | Follows the versioning policy. |
@@ -346,7 +346,7 @@ Set `kafka.cluster.enabled: true` and choose `provider: strimzi` or `provider: r
 *   **Redpanda:** renders `Redpanda`, `Topic`, and `User`. Requires the Redpanda operator >= 26.2 and a user-supplied superuser Secret (`kafka.cluster.redpanda.sasl.secretRef`) for SCRAM.
 *   **Topic ownership:** when `topics.create: true` (default), the chart owns the managed cluster's topic lifecycle. Enabling provider auto-create (`kafka.cluster.redpanda.extraClusterSpec.config.cluster.auto_create_topics_enabled` or `kafka.cluster.strimzi.extraSpec.kafka.config["auto.create.topics.enable"]`) fails rendering because it creates a second, unowned topic path and a redundant readiness gate. Set `topics.create: false` only when topics are pre-created or managed outside the chart.
 *   **Bootstrap:** Strimzi `<cluster>-kafka-bootstrap.<namespace>.svc.<global.clusterDomain>:<plainPort|tlsPort>`; Redpanda `<cluster>.<namespace>.svc.<global.clusterDomain>:<tlsPort>`. The defaults are `9092` (plain) and `9093` (TLS), configurable through `kafka.cluster.listeners`.
-*   **TLS:** managed Strimzi derives `<cluster>-cluster-ca-cert` (`ca.crt`); Redpanda derives `<cluster>-default-cert` (`ca.crt`). Redpanda TLS requires cert-manager. Every source must set `net.tls.enabled: true` when `kafka.cluster.tls.enabled` is true; otherwise rendering fails.
+*   **TLS:** with `kafka.cluster.tls.certManager.enabled: true` (default), the chart creates a self-signed Issuer, a CA Certificate, and a CA Issuer, then wires that issuer into Strimzi (`clusterCa.type: cert-manager`) or Redpanda (`tls.certs.default.issuerRef`). Clients trust `<fullname>-kafka-ca` (`ca.crt`). With cert-manager disabled, Strimzi uses `<cluster>-cluster-ca-cert` and Redpanda uses `<cluster>-default-cert`. Every source must set `net.tls.enabled: true` when `kafka.cluster.tls.enabled` is true; otherwise rendering fails.
 *   **SASL:** set `kafka.sources.<key>.net.sasl.enabled: true` when `auth.type: scram`. The chart derives the per-source SASL type Secret and the managed user password Secret. Enabling SASL while `auth.type: none` fails rendering rather than producing dangling references.
 *   **Explicit bootstrapServers:** setting a source or broker bootstrap server while the managed cluster is enabled fails rendering rather than silently overriding it.
 *   **Replication:** topic/broker replication factors clamp to `min(replicas, 3)` for Strimzi and `1`/`3` for Redpanda.
@@ -588,15 +588,50 @@ services:
 
 ### Bucket notifications (Kafka)
 
-Bucket notifications publish S3 events to the chart-managed Kafka cluster. They are opt-in per event and currently require all of the following:
+Bucket notifications publish S3 events to the chart-managed Kafka cluster. Set
+`notifications.enabled: true`; `put` and `delete` are enabled by default and the
+remaining events are opt-in.
+
+Requirements:
 
 *   `kafka.cluster.enabled: true`
-*   `kafka.cluster.auth.type: none`
-*   `kafka.cluster.tls.enabled: false`
-*   `kafka.cluster.topics.create: true`
 *   `objectBuckets.<key>.objectStore.name` and `.namespace`
+*   Rook >= 1.17 for bucket notifications; Rook >= 1.18 for authenticated
+    notifications (`userSecretRef`/`passwordSecretRef`).
+*   For authenticated notifications, `kafka.cluster.auth.type: scram`. For TLS,
+    `kafka.cluster.tls.enabled: true`.
+*   `kafka.cluster.topics.create: true`, or pre-create the notification topics
+    and ACLs (or allow provider auto-create) when it is false.
 
-Authenticated and TLS notifications are tracked in [issue #137](https://github.com/enchantednatures/charts/issues/137).
+Kafka auth/TLS settings can be set once under `notifications` and overridden per
+event:
+
+| Field | Description |
+|-------|-------------|
+| `mechanism` | `PLAIN`, `SCRAM-SHA-256`, or `SCRAM-SHA-512`. Defaults to `SCRAM-SHA-512` when managed SCRAM is enabled. |
+| `userSecretRef` | `{name, key}` SecretKeySelector override for the Kafka username. Defaults to the chart-rendered Secret `<fullname>-object-bucket-kafka-auth` with key `user`. |
+| `passwordSecretRef` | `{name, key}` SecretKeySelector override for the Kafka password. Defaults to the managed `KafkaUser`/`User` password Secret with key `password`. |
+| `useSSL` | Defaults to `kafka.cluster.tls.enabled`. Redpanda with TLS enabled only exposes the TLS listener, so `false` is rejected there. |
+| `disableVerifySSL` | Defaults to `true` when `useSSL: true`. Rook's `CephBucketTopic` Kafka endpoint has no CA reference, so the RGW client cannot be given the chart CA. Set it to `false` only when the RGW pods already trust the Kafka CA. |
+
+The chart derives the managed username and password from the managed
+`KafkaUser`/`User`. To use a different mechanism (`PLAIN` or
+`SCRAM-SHA-256`), set both `userSecretRef` and `passwordSecretRef` to Secrets for
+a user you manage; the chart will not mix custom references with the managed
+SCRAM-SHA-512 user.
+
+mTLS is not supported for bucket notifications because Rook's Kafka endpoint has
+no client-certificate or key references.
+
+> [!WARNING]
+> With `useSSL: false`, Kafka credentials cross the RGW API in cleartext. Ceph
+> rejects topic creation unless RGW runs with
+> `rgw_allow_notification_secrets_in_cleartext=true`. Prefer TLS. Some Ceph
+> images also ship an older librdkafka that fails SCRAM against Kafka 4.x;
+> verify the RGW image against the broker version before relying on
+> authenticated notifications in production.
+
+This authenticated/TLS path is **Experimental** until it has live e2e coverage.
 
 ```yaml
 objectBuckets:
@@ -607,14 +642,18 @@ objectBuckets:
       name: ceph-objectstore
       namespace: rook-ceph
     notifications:
-      put:
-        enabled: true
-        filter:
-          keyFilters:
-            - name: prefix
-              value: uploads/
-      delete:
-        enabled: true
+      enabled: true
+      events:
+        put:
+          enabled: true
+          partitions: 6
+          prefix: uploads/
+          sink: api
+        delete:
+          enabled: true
+          partitions: 1
+          suffix: .log
+          sink: audit
 
 kafka:
   cluster:
@@ -622,7 +661,20 @@ kafka:
     provider: strimzi
 ```
 
-Each enabled event key maps to a Ceph/S3 event and creates its own `CephBucketTopic`, `CephBucketNotification`, and Kafka topic:
+Each enabled event creates its own queue and consumer path:
+
+*   `partitions` — Kafka topic partitions (default `kafka.cluster.topics.partitions`).
+*   `prefix` / `suffix` — S3 key filters, mapped to `keyFilters`.
+*   `sink` — services key that receives the event (default `notifications.sink`).
+*   `topicNameTemplate` — supports `{release}`, `{bucket}`, `{event}`, and
+    `{namespace}`; defaults to `{release}-{bucket}-{event}`. `topicName` is a
+    literal override.
+*   `persistent`, `opaqueData`, `ackLevel` — passed to `CephBucketTopic`.
+*   `filter` — full Rook filter (`keyFilters`, `metadataFilters`, `tagFilters`).
+
+For every enabled event the chart creates a `CephBucketTopic`, a
+`CephBucketNotification`, a per-event Kafka topic, and a `KafkaSource` that sinks
+directly to `sink`:
 
 | Key | S3 event |
 |-----|----------|
@@ -633,30 +685,87 @@ Each enabled event key maps to a Ceph/S3 event and creates its own `CephBucketTo
 | `delete` | `s3:ObjectRemoved:Delete` |
 | `delete-marker` | `s3:ObjectRemoved:DeleteMarkerCreated` |
 
-The Kafka topic name defaults to `<release>-<bucket-key>-<event-key>` and can be overridden with `notifications.<key>.topicName`. The same name is used for the `CephBucketTopic` (Rook uses the topic name as the Kafka topic) and the `KafkaTopic`/`Topic` resource.
+The `CephBucketNotification` name follows `<release>-<bucket>-<event>`, but Rook
+associates it with the bucket through a `bucket-notification-<name>` label on the
+`ObjectBucketClaim`. Kubernetes limits that label key to 63 characters, leaving
+43 for the name. When the derived name is longer, the chart truncates it and
+appends a short hash (for example `test-object-bucket-notifications-u-68da0a84`)
+so the label stays valid and notifications remain unique. The topic name is not
+shortened by that label rule; `topicNameTemplate`/`topicName` control it.
 
-The `CephBucketNotification` name follows the same pattern, but Rook associates it with the bucket through a `bucket-notification-<name>` label on the `ObjectBucketClaim`. Kubernetes limits that label key to 63 characters, leaving 43 for the name. When the derived name is longer, the chart truncates it and appends a short hash (for example `test-object-bucket-notifications-u-68da0a84`) so the label stays valid and notifications remain unique.
+The legacy shape (`notifications.put.enabled: true` without `events`) is still
+accepted and is merged with `events`.
 
-The notification entry also supports `persistent` (Rook's asynchronous, retried delivery), `opaqueData`, `ackLevel` (`none` or `broker`), and Rook's `filter`:
+#### Strimzi SCRAM + TLS
 
 ```yaml
-notifications:
-  put:
+objectBuckets:
+  uploads:
+    storageClassName: ceph-bucket
+    objectStore:
+      name: ceph-objectstore
+      namespace: rook-ceph
+    notifications:
+      enabled: true
+      sink: api
+      events:
+        put:
+          enabled: true
+          useSSL: true
+          disableVerifySSL: true
+
+kafka:
+  cluster:
     enabled: true
-    persistent: true
-    opaqueData: tenant-a
-    ackLevel: broker
-    filter:
-      keyFilters:
-        - name: suffix
-          value: .json
-      metadataFilters:
-        - name: x-amz-meta-color
-          value: blue
-      tagFilters:
-        - name: project
-          value: brown
+    provider: strimzi
+    auth:
+      type: scram
+    tls:
+      enabled: true
+      certManager:
+        # Use Strimzi's native CA instead of the chart-managed cert-manager
+        # chain. Omit this block to use cert-manager.
+        enabled: false
 ```
+
+The chart creates the managed `KafkaUser` with `Write` and `Describe` ACLs on
+every notification topic, renders the username Secret, and references the
+managed password Secret from the `CephBucketTopic`.
+
+#### Redpanda SCRAM + TLS
+
+```yaml
+objectBuckets:
+  uploads:
+    storageClassName: ceph-bucket
+    objectStore:
+      name: ceph-objectstore
+      namespace: rook-ceph
+    notifications:
+      enabled: true
+      sink: api
+      events:
+        put:
+          enabled: true
+          useSSL: true
+          disableVerifySSL: true
+
+kafka:
+  cluster:
+    enabled: true
+    provider: redpanda
+    auth:
+      type: scram
+    tls:
+      enabled: true
+    redpanda:
+      sasl:
+        secretRef: redpanda-superusers
+```
+
+Redpanda TLS requires cert-manager. The Redpanda operator creates/adopts the
+per-user password Secret; the `users.txt` superuser Secret is separate and is
+still required for cluster administration.
 
 Ceph RGW does not emit read/GET events, and overwriting an object is reported as `s3:ObjectCreated:Put` (the same event as a new write). Use `put` for both creates and overwrites.
 
