@@ -1,11 +1,12 @@
 ---
 # actionlint configuration for this repository.
 #
-# The workflows run on GitHub-hosted runners, so no self-hosted runner labels
-# are declared. `config-variables` is null because the repository does not
+# The OpenCode workflow runs on the charts-runner ARC scale set, so that label
+# must be declared. `config-variables` is null because the repository does not
 # define custom configuration variables; actionlint should not infer any.
 
 self-hosted-runner:
-  labels: []
+  labels:
+    - charts-runner
 
 config-variables: null
