@@ -1,0 +1,38 @@
+# Managed Redpanda with SCRAM + TLS. The Redpanda operator creates/adopts the
+# per-user password Secret; the users.txt superuser Secret is separate.
+services:
+  api:
+    image:
+      repository: ghcr.io/example-org/api-service
+      tag: "v1.0.0"
+
+objectBuckets:
+  uploads:
+    storageClassName: ceph-bucket
+    endpointURL: http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80
+    objectStore:
+      name: ceph-objectstore
+      namespace: rook-ceph
+    notifications:
+      enabled: true
+      sink: api
+      events:
+        put:
+          enabled: true
+          suffix: .json
+          useSSL: true
+          disableVerifySSL: true
+
+kafka:
+  cluster:
+    enabled: true
+    provider: redpanda
+    auth:
+      type: scram
+    tls:
+      enabled: true
+      certManager:
+        enabled: true
+    redpanda:
+      sasl:
+        secretRef: redpanda-superusers

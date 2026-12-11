@@ -29,6 +29,7 @@ objectBuckets:
       name: ceph-objectstore
       namespace: rook-ceph
     notifications:
+      sink: api
       put:
         enabled: true
         filter:

@@ -6,7 +6,7 @@ description: >-
   managed Strimzi or Redpanda Kafka clusters, Knative Broker/Trigger,
   DragonflyDB cache clusters, and Flagger canary releases.
 type: library
-version: 2.0.0
+version: 2.1.0
 appVersion: "1.0.0"
 kubeVersion: ">=1.28.0"
 icon: https://raw.githubusercontent.com/enchantednatures/charts/main/docs/icon.svg
@@ -38,6 +38,14 @@ annotations:
     - kind: fixed
       description: CI validates the chart's default values against values.schema.json and exercises helm upgrade --dry-run with chart defaults and generated managed-Kafka values
     - kind: added
+      description: cert-manager-backed TLS for chart-managed Kafka clusters (Strimzi and Redpanda), including a generated CA chain
+    - kind: added
+      description: Per-event bucket-notification queues with independent partitions, prefix/suffix filters, topic name templates, and sink services
+    - kind: added
+      description: Authenticated Kafka bucket notifications for managed Strimzi and Redpanda, including SCRAM credential wiring, Write/Describe topic ACLs, and optional TLS (Experimental)
+    - kind: added
+      description: Bucket notifications render one KafkaSource per enabled event and support TLS to the managed Kafka cluster
+    - kind: added
       description: PingSources sink to the Kafka Broker when kafka.broker.enabled is true
     - kind: fixed
       description: label bucket notifications for Rook ObjectBucketClaims
@@ -52,7 +60,7 @@ annotations:
     - kind: added
       description: services.<key>.objectBuckets app bindings with envFrom or named env vars
     - kind: added
-      description: Ceph RGW bucket notifications to the chart-managed Kafka cluster, opt-in per S3 event (Experimental; plaintext/no-auth managed Kafka only)
+      description: Ceph RGW bucket notifications to the chart-managed Kafka cluster, opt-in per S3 event (Experimental)
     - kind: added
       description: Multi-service services map with per-service Knative Services, Deployments, and Flagger canaries
     - kind: added

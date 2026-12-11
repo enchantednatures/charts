@@ -1,0 +1,40 @@
+# Managed Strimzi with SCRAM + TLS. The chart creates the KafkaUser, its
+# password Secret, and a username Secret, then wires both into CephBucketTopic.
+services:
+  api:
+    image:
+      repository: ghcr.io/example-org/api-service
+      tag: "v1.0.0"
+
+objectBuckets:
+  uploads:
+    storageClassName: ceph-bucket
+    endpointURL: http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80
+    objectStore:
+      name: ceph-objectstore
+      namespace: rook-ceph
+    notifications:
+      enabled: true
+      sink: api
+      events:
+        put:
+          enabled: true
+          prefix: uploads/
+          # Rook has no Kafka CA reference for CephBucketTopic. The default is
+          # true (encrypted but unverified). Set false only when RGW trusts the
+          # chart CA Secret.
+          useSSL: true
+          disableVerifySSL: true
+
+kafka:
+  cluster:
+    enabled: true
+    provider: strimzi
+    auth:
+      type: scram
+    tls:
+      enabled: true
+      # Strimzi's native CA keeps this example free of a cert-manager
+      # dependency. Set certManager.enabled=true for the managed CA chain.
+      certManager:
+        enabled: false
