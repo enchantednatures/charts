@@ -198,6 +198,9 @@ Call this from the loader to catch misconfigurations early.
               {{- if and (ne $mechanism "SCRAM-SHA-512") (or $managedUserRef $managedPasswordRef) -}}
                 {{- fail (printf "objectBuckets.%s.notifications.events.%s.mechanism=%s cannot use the managed Kafka user, which is SCRAM-SHA-512; set both userSecretRef and passwordSecretRef to custom Secrets or use SCRAM-SHA-512" $key $eventKey $mechanism) -}}
               {{- end -}}
+              {{- if ne $managedUserRef $managedPasswordRef -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s mixes custom Secret references with the managed Kafka user; set both userSecretRef and passwordSecretRef to custom Secrets or leave both unset to use the managed SCRAM-SHA-512 user" $key $eventKey) -}}
+              {{- end -}}
             {{- end -}}
             {{- if $useSSL -}}
               {{- if not $clusterTLS -}}

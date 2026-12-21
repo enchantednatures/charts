@@ -62,6 +62,7 @@
 -}}
 {{- if and $cluster.tls.enabled $cm.enabled -}}
 {{- $clusterCa := dict
+  "generateCertificateAuthority" false
   "type" "cert-manager"
   "certManager" (dict
     "issuerRef" (dict "name" (include "ksvc.kafkaCAIssuerName" .) "kind" "Issuer")

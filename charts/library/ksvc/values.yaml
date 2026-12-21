@@ -661,8 +661,8 @@ kafka:
       # that CA. Requires cert-manager and (for Strimzi) a Strimzi version
       # that supports clusterCa.type=cert-manager.
       certManager:
-        # -- Generate the managed Kafka TLS chain with cert-manager.
-        enabled: true
+        # -- Generate the managed Kafka TLS chain with cert-manager (opt-in).
+        enabled: false
         # Optional pre-existing issuer for the CA certificate. When empty, the
         # chart creates a self-signed Issuer.
         issuerRef:

@@ -339,6 +339,24 @@ tests:
       - failedTemplate:
           errorMessage: "objectBuckets.uploads.notifications.events.put.mechanism=SCRAM-SHA-256 cannot use the managed Kafka user, which is SCRAM-SHA-512; set both userSecretRef and passwordSecretRef to custom Secrets or use SCRAM-SHA-512"
 
+  - it: rejects a partial custom userSecretRef with the default SCRAM-SHA-512 mechanism
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      objectBuckets.uploads.notifications.events.put.userSecretRef.name: custom-kafka-auth
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put mixes custom Secret references with the managed Kafka user; set both userSecretRef and passwordSecretRef to custom Secrets or leave both unset to use the managed SCRAM-SHA-512 user"
+
+  - it: rejects a partial custom passwordSecretRef with the default SCRAM-SHA-512 mechanism
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.auth.type: scram
+      objectBuckets.uploads.notifications.events.put.passwordSecretRef.name: custom-kafka-password
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put mixes custom Secret references with the managed Kafka user; set both userSecretRef and passwordSecretRef to custom Secrets or leave both unset to use the managed SCRAM-SHA-512 user"
+
   - it: rejects auth fields when managed auth is disabled
     set:
       kafka.cluster.enabled: true

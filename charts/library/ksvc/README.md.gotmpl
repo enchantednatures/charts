@@ -142,7 +142,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 | Flagger canary | Stable | Follows the versioning policy. |
 | Object buckets (`objectBuckets`) | Stable | Follows the versioning policy. |
 | App bucket access (`services.<key>.objectBuckets`) | Stable | Follows the versioning policy. |
-| Bucket notifications (`objectBuckets.<key>.notifications`) | Experimental | Per-event queues on the managed Kafka cluster with independent partitions, prefix/suffix filters, sink services, and topic name templates. TLS is supported; auth is not yet. |
+| Bucket notifications (`objectBuckets.<key>.notifications`) | Experimental | Per-event queues on the managed Kafka cluster with independent partitions, prefix/suffix filters, sink services, and topic name templates. TLS and SCRAM authentication are supported. |
 | PingSource | Stable | Follows the versioning policy. |
 | KafkaSource and DLQ | Stable | Follows the versioning policy. |
 | cert-manager integration | Stable | Follows the versioning policy. |
@@ -346,7 +346,7 @@ Set `kafka.cluster.enabled: true` and choose `provider: strimzi` or `provider: r
 *   **Redpanda:** renders `Redpanda`, `Topic`, and `User`. Requires the Redpanda operator >= 26.2 and a user-supplied superuser Secret (`kafka.cluster.redpanda.sasl.secretRef`) for SCRAM.
 *   **Topic ownership:** when `topics.create: true` (default), the chart owns the managed cluster's topic lifecycle. Enabling provider auto-create (`kafka.cluster.redpanda.extraClusterSpec.config.cluster.auto_create_topics_enabled` or `kafka.cluster.strimzi.extraSpec.kafka.config["auto.create.topics.enable"]`) fails rendering because it creates a second, unowned topic path and a redundant readiness gate. Set `topics.create: false` only when topics are pre-created or managed outside the chart.
 *   **Bootstrap:** Strimzi `<cluster>-kafka-bootstrap.<namespace>.svc.<global.clusterDomain>:<plainPort|tlsPort>`; Redpanda `<cluster>.<namespace>.svc.<global.clusterDomain>:<tlsPort>`. The defaults are `9092` (plain) and `9093` (TLS), configurable through `kafka.cluster.listeners`.
-*   **TLS:** with `kafka.cluster.tls.certManager.enabled: true` (default), the chart creates a self-signed Issuer, a CA Certificate, and a CA Issuer, then wires that issuer into Strimzi (`clusterCa.type: cert-manager`) or Redpanda (`tls.certs.default.issuerRef`). Clients trust `<fullname>-kafka-ca` (`ca.crt`). With cert-manager disabled, Strimzi uses `<cluster>-cluster-ca-cert` and Redpanda uses `<cluster>-default-cert`. Every source must set `net.tls.enabled: true` when `kafka.cluster.tls.enabled` is true; otherwise rendering fails.
+*   **TLS:** with `kafka.cluster.tls.certManager.enabled: true` (opt-in; default `false`), the chart creates a self-signed Issuer, a CA Certificate, and a CA Issuer, then wires that issuer into Strimzi (`clusterCa.type: cert-manager`) or Redpanda (`tls.certs.default.issuerRef`). Clients trust `<fullname>-kafka-ca` (`ca.crt`). With cert-manager disabled (the default), Strimzi uses `<cluster>-cluster-ca-cert` and Redpanda uses `<cluster>-default-cert`. Every source must set `net.tls.enabled: true` when `kafka.cluster.tls.enabled` is true; otherwise rendering fails.
 *   **SASL:** set `kafka.sources.<key>.net.sasl.enabled: true` when `auth.type: scram`. The chart derives the per-source SASL type Secret and the managed user password Secret. Enabling SASL while `auth.type: none` fails rendering rather than producing dangling references.
 *   **Explicit bootstrapServers:** setting a source or broker bootstrap server while the managed cluster is enabled fails rendering rather than silently overriding it.
 *   **Replication:** topic/broker replication factors clamp to `min(replicas, 3)` for Strimzi and `1`/`3` for Redpanda.
@@ -438,6 +438,7 @@ The chart references an existing StorageClass by name. It never renders a Storag
 
 *   The `lib-bucket-provisioner` CRDs. Install them with `make install-object-bucket` (the target installs the `ObjectBucketClaim` and `ObjectBucket` CRDs).
 *   For bucket notifications, the Rook notification CRDs. Install them with `make install-rook-crds` (the target installs the Rook CRD bundle, including `CephBucketTopic` and `CephBucketNotification`).
+*   For bucket notifications, the Knative Eventing Kafka `KafkaSource` CRD and controller, because each enabled notification renders a `KafkaSource` that sinks directly to its service. `make install-kafka` installs the CRD only; run `hack/install-kafka-source-controller.sh` (with Knative Eventing core installed via `make install-eventing`) to install the controller and conversion webhook.
 *   An existing bucket StorageClass for your object store. For Rook/Ceph it looks like this:
 
     ```yaml
@@ -596,6 +597,8 @@ Requirements:
 
 *   `kafka.cluster.enabled: true`
 *   `objectBuckets.<key>.objectStore.name` and `.namespace`
+*   Knative Eventing Kafka `KafkaSource` CRD and controller; every enabled
+    notification renders a `KafkaSource` and requires a `sink` service.
 *   Rook >= 1.17 for bucket notifications; Rook >= 1.18 for authenticated
     notifications (`userSecretRef`/`passwordSecretRef`).
 *   For authenticated notifications, `kafka.cluster.auth.type: scram`. For TLS,
@@ -723,8 +726,8 @@ kafka:
     tls:
       enabled: true
       certManager:
-        # Use Strimzi's native CA instead of the chart-managed cert-manager
-        # chain. Omit this block to use cert-manager.
+        # Native provider CA is the default. Set enabled: true to use the
+        # chart-managed cert-manager chain instead.
         enabled: false
 ```
 

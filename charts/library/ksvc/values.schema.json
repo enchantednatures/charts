@@ -169,7 +169,7 @@
                   "properties": {
                     "enabled": {
                       "type": "boolean",
-                      "default": true
+                      "default": false
                     },
                     "issuerRef": {
                       "$ref": "#/$defs/issuerRef"

@@ -409,7 +409,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     "tls" (dict
       "enabled" false
       "certManager" (dict
-        "enabled" true
+        "enabled" false
         "issuerRef" (dict "name" "" "kind" "ClusterIssuer" "group" "cert-manager.io")
         "caSecretName" ""
         "caIssuerName" ""

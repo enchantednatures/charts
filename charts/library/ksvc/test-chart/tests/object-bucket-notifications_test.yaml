@@ -214,7 +214,7 @@ tests:
           path: spec.endpoint.kafka.disableVerifySSL
           value: true
 
-  - it: should add the CA Secret to notification KafkaSources when TLS is enabled
+  - it: should add the native CA Secret to notification KafkaSources when TLS is enabled
     set:
       kafka.cluster.enabled: true
       kafka.cluster.tls.enabled: true
@@ -230,7 +230,7 @@ tests:
           value: true
       - equal:
           path: spec.net.tls.caCert.secretKeyRef.name
-          value: test-release-kafka-ca
+          value: test-release-kafka-cluster-ca-cert
       - equal:
           path: spec.net.tls.caCert.secretKeyRef.key
           value: ca.crt

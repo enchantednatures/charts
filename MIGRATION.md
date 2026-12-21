@@ -772,6 +772,26 @@ RGW API in cleartext. Authenticated notifications require Rook >= 1.18.
 `kafka.cluster.topics.create: false` is now supported for notifications when the
 topic and ACLs already exist (or provider auto-create is allowed).
 
+Cert-manager-backed TLS for managed Kafka is opt-in:
+`kafka.cluster.tls.certManager.enabled` defaults to `false`, so existing
+managed-TLS installs keep the provider-native CA (`<cluster>-cluster-ca-cert`
+for Strimzi, `<cluster>-default-cert` for Redpanda) and do not require
+cert-manager. Set it to `true` to render the chart-managed Issuer/Certificate
+chain.
+
+Bucket notifications now render one `KafkaSource` per enabled event and require
+a `sink` service (`notifications.sink` or per-event `sink`). Upgrading from 2.0
+therefore requires both:
+
+1.  Add `sink` to `notifications` (or to each enabled event), referencing a
+    Knative-service key in `services`.
+2.  Install the Knative Eventing Kafka `KafkaSource` CRD and controller
+    (`make install-kafka` plus `hack/install-kafka-source-controller.sh`), in
+    addition to the Rook notification CRDs.
+
+The `notifications.events` map is also the preferred shape; the legacy
+`notifications.put.enabled` shape remains accepted and is merged with `events`.
+
 ## Verifying a migration
 
 Render the changed values against the chart version you are upgrading to before
