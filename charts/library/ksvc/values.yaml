@@ -892,6 +892,179 @@ dragonfly:
   priorityClassName: ""
 
 # =============================================================================
+# Lakehouse — optional Apache Gravitino + Iceberg REST Catalog (Experimental)
+#
+# Disabled by default. When `lakehouse.gravitino.enabled` is false (or the
+# block is omitted) no resources are rendered.
+#
+# Requires an external PostgreSQL/MySQL relational store for Gravitino's own
+# metadata (metastore) and an external PostgreSQL/MySQL JDBC catalog for
+# Iceberg metadata. Credentials are referenced from existing Secrets via
+# secretKeyRef; the chart never renders or embeds credentials in ConfigMaps.
+#
+# The S3 warehouse reuses an existing `objectBuckets.<key>` entry for the
+# bucket name, endpoint URL, region, and provisioner-created claim Secret
+# (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`). Explicit
+# `iceberg.warehouse.endpointURL` and `iceberg.warehouse.region` override the
+# bucket entry.
+#
+# Experimental: the first cut is chart-only, keeps both metadata stores
+# external, and does not implement service binding (issue #168).
+# =============================================================================
+lakehouse:
+  gravitino:
+    # -- Enable the Apache Gravitino server and Iceberg REST catalog.
+    enabled: false
+
+    image:
+      # -- Gravitino container image repository.
+      repository: apache/gravitino
+      # -- Gravitino container image tag (pinned release; `latest` is rejected).
+      tag: "1.3.1"
+      # -- Image pull policy (`Always`, `IfNotPresent`, or `Never`).
+      pullPolicy: IfNotPresent
+
+    # -- Number of Gravitino replicas (1–16).
+    replicas: 1
+    # -- Gravitino main web server / health probe port (1–65535).
+    port: 8090
+    # -- Gravitino CPU/memory requests and limits.
+    # @default -- `{}` (no requests or limits)
+    resources: {}
+
+    service:
+      # -- Kubernetes Service type (`ClusterIP`, `NodePort`, or `LoadBalancer`).
+      type: ClusterIP
+      # -- Kubernetes Service port for the Gravitino main server.
+      port: 8090
+      # -- Annotations for the Gravitino Service, merged over `global.annotations`.
+      annotations: {}
+      # -- Extra labels for the Gravitino Service.
+      labels: {}
+
+    podDisruptionBudget:
+      # -- Render a PodDisruptionBudget for Gravitino.
+      enabled: false
+      # -- Minimum available pods (integer or percent string; mutually exclusive
+      # with `maxUnavailable`).
+      minAvailable: 0
+      # -- Maximum unavailable pods (integer or percent string; mutually
+      # exclusive with `minAvailable`).
+      maxUnavailable: 0
+
+    # -- Container security context (non-root, read-only root filesystem,
+    # dropped capabilities).
+    # @default -- see `values.yaml`
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      seccompProfile:
+        type: RuntimeDefault
+      capabilities:
+        drop:
+          - ALL
+
+    # -- Pod-level security context. The default `fsGroup` lets the non-root
+    # Gravitino user write its emptyDir config/log/data volumes.
+    # @default -- `{ fsGroup: 1000 }`
+    podSecurityContext:
+      fsGroup: 1000
+
+    probes:
+      # -- Liveness probe for the Gravitino main server.
+      # @default -- `GET /api/health/live` on `port` (see `values.yaml`)
+      liveness:
+        path: /api/health/live
+        port: 8090
+        initialDelaySeconds: 20
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 3
+      # -- Readiness probe for the Gravitino main server.
+      # @default -- `GET /api/health/ready` on `port` (see `values.yaml`)
+      readiness:
+        path: /api/health/ready
+        port: 8090
+        initialDelaySeconds: 20
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 3
+
+    # Gravitino's own relational metastore (database holding catalog
+    # definitions). External only in this first cut.
+    metastore:
+      # -- External JDBC URL for Gravitino's relational metastore
+      # (`jdbc:postgresql://...` or `jdbc:mysql://...`).
+      jdbcUrl: ""
+      userSecretRef:
+        # -- Secret containing the metastore JDBC username.
+        name: ""
+        # -- Key within the username Secret.
+        key: ""
+      passwordSecretRef:
+        # -- Secret containing the metastore JDBC password.
+        name: ""
+        # -- Key within the password Secret.
+        key: ""
+
+    iceberg:
+      # -- Iceberg catalog name advertised in the connection ConfigMap and
+      # passed to the JDBC catalog backend.
+      catalogName: lakehouse
+      # -- Port for the embedded Gravitino Iceberg REST auxiliary service.
+      # The REST endpoint is served at `/iceberg` on this port.
+      port: 9001
+
+      # External Iceberg JDBC catalog backend (database holding Iceberg table
+      # metadata). External only in this first cut.
+      jdbc:
+        # -- JDBC URL for the Iceberg catalog backend
+        # (`jdbc:postgresql://...` or `jdbc:mysql://...`).
+        url: ""
+        userSecretRef:
+          # -- Secret containing the Iceberg JDBC username.
+          name: ""
+          # -- Key within the username Secret.
+          key: ""
+        passwordSecretRef:
+          # -- Secret containing the Iceberg JDBC password.
+          name: ""
+          # -- Key within the password Secret.
+          key: ""
+
+      # S3 warehouse settings derived from an existing objectBuckets entry.
+      warehouse:
+        # -- Key of an `objectBuckets` entry used to derive the warehouse
+        # bucket name, endpoint URL, region, and claim-named S3 credentials.
+        # Required when Gravitino is enabled.
+        bucketRef: ""
+        # -- Optional path joined under the derived `s3://<bucketName>/`
+        # warehouse URI.
+        path: ""
+        # -- Optional region override for the referenced bucket entry.
+        region: ""
+        # -- Enable S3 path-style access (default `true` for RGW-compatible S3).
+        pathStyleAccess: true
+        # -- Optional S3 endpoint URL override for the referenced bucket entry.
+        endpointURL: ""
+
+      # Iceberg REST endpoint client authentication is not wired by this
+      # first cut (pinned Gravitino 1.3.1 has no secret-backed client auth
+      # setting in gravitino.conf). Enabling this block fails validation.
+      auth:
+        # -- Enable optional Iceberg REST client auth (currently unsupported;
+        # fails render validation with a clear message).
+        enabled: false
+        existingSecret:
+          # -- Secret containing the Iceberg REST auth credential (unsupported
+          # in this first cut; fails render validation when set).
+          name: ""
+          # -- Key within the auth Secret (unsupported in this first cut).
+          key: ""
+
+# =============================================================================
 # Kyverno Admission Policies (opt-in)
 #
 # Renders Kyverno NamespacedValidatingPolicy guardrails into the release

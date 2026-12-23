@@ -137,6 +137,18 @@ notification exists. Used to decide whether to render Kafka topic resources.
 {{- printf "%s-dragonfly" (include "ksvc.fullname" .) }}
 {{- end }}
 
+{{- define "ksvc.gravitinoName" -}}
+{{- printf "%s-gravitino" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" }}
+{{- end }}
+
+{{- define "ksvc.gravitinoConfigName" -}}
+{{- printf "%s-gravitino-config" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" }}
+{{- end }}
+
+{{- define "ksvc.gravitinoConnectionName" -}}
+{{- printf "%s-gravitino-connection" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" }}
+{{- end }}
+
 {{- define "ksvc.postgresBackupStoreName" -}}
 {{- printf "%s-postgres-backup-store" (include "ksvc.fullname" .) }}
 {{- end }}

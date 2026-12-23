@@ -327,6 +327,54 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         ),
         "Additional properties are not allowed",
     ),
+    (
+        "lakehouse gravitino enabled must be boolean",
+        mutate(["lakehouse", "gravitino", "enabled"], "yes"),
+        "is not of type 'boolean'",
+    ),
+    (
+        "lakehouse gravitino image tag must not be latest",
+        mutate(["lakehouse", "gravitino", "image", "tag"], "latest"),
+        "should not be valid under",
+    ),
+    (
+        "lakehouse gravitino invalid image pull policy",
+        mutate(["lakehouse", "gravitino", "image", "pullPolicy"], "Sometimes"),
+        "is not one of ['Always', 'IfNotPresent', 'Never']",
+    ),
+    (
+        "lakehouse gravitino replicas above maximum",
+        mutate(["lakehouse", "gravitino", "replicas"], 17),
+        "is greater than the maximum of 16",
+    ),
+    (
+        "lakehouse gravitino port below minimum",
+        mutate(["lakehouse", "gravitino", "port"], 0),
+        "is less than the minimum of 1",
+    ),
+    (
+        "lakehouse gravitino unknown field",
+        mutate(["lakehouse", "gravitino", "unexpected"], True),
+        "Additional properties are not allowed",
+    ),
+    (
+        "lakehouse gravitino unknown resources field",
+        mutate(["lakehouse", "gravitino", "resources"], {"unexpected": "x"}),
+        "Additional properties are not allowed",
+    ),
+    (
+        "lakehouse gravitino iceberg unknown warehouse field",
+        mutate(
+            ["lakehouse", "gravitino", "iceberg", "warehouse"],
+            {"unexpected": "x"},
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "lakehouse gravitino iceberg port above maximum",
+        mutate(["lakehouse", "gravitino", "iceberg", "port"], 70000),
+        "is greater than the maximum of 65535",
+    ),
 ]
 
 # (description, values) pairs that must validate.
@@ -363,6 +411,68 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
                         "filter": {"keyFilters": [{"name": "prefix", "value": "uploads/"}]},
                     }
                 },
+            },
+        ),
+    ),
+    (
+        "lakehouse gravitino enabled with secret refs and bucket derivation",
+        mutate(
+            ["lakehouse"],
+            {
+                "gravitino": {
+                    "enabled": True,
+                    "image": {
+                        "repository": "apache/gravitino",
+                        "tag": "1.3.1",
+                        "pullPolicy": "IfNotPresent",
+                    },
+                    "replicas": 3,
+                    "port": 8090,
+                    "service": {"type": "ClusterIP", "port": 8090},
+                    "podDisruptionBudget": {
+                        "enabled": True,
+                        "minAvailable": 1,
+                    },
+                    "metastore": {
+                        "jdbcUrl": "jdbc:postgresql://postgres:5432/gravitino",
+                        "userSecretRef": {"name": "gravitino-metastore", "key": "user"},
+                        "passwordSecretRef": {
+                            "name": "gravitino-metastore",
+                            "key": "password",
+                        },
+                    },
+                    "iceberg": {
+                        "catalogName": "lakehouse",
+                        "port": 9001,
+                        "jdbc": {
+                            "url": "jdbc:postgresql://postgres:5432/iceberg",
+                            "userSecretRef": {"name": "gravitino-iceberg", "key": "user"},
+                            "passwordSecretRef": {
+                                "name": "gravitino-iceberg",
+                                "key": "password",
+                            },
+                        },
+                        "warehouse": {
+                            "bucketRef": "lakehouse",
+                            "path": "warehouse",
+                            "pathStyleAccess": True,
+                        },
+                    },
+                }
+            },
+        ),
+    ),
+    (
+        "lakehouse gravitino PDB percentage string",
+        mutate(
+            ["lakehouse"],
+            {
+                "gravitino": {
+                    "podDisruptionBudget": {
+                        "enabled": True,
+                        "maxUnavailable": "50%",
+                    }
+                }
             },
         ),
     ),

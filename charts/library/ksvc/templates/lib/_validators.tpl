@@ -579,6 +579,229 @@ Call this from the loader to catch misconfigurations early.
       {{- fail "dragonfly.snapshot.bucketRef requires an endpointURL on the referenced bucket" -}}
     {{- end -}}
   {{- end -}}
+
+  {{/* lakehouse.gravitino validation (runs only when enabled) */}}
+  {{- if and .Values.lakehouse .Values.lakehouse.gravitino .Values.lakehouse.gravitino.enabled -}}
+    {{- $g := .Values.lakehouse.gravitino -}}
+    {{- if not (kindIs "map" $g.image) -}}
+      {{- fail "lakehouse.gravitino.image must be a map" -}}
+    {{- end -}}
+    {{- if not $g.image.repository -}}
+      {{- fail "lakehouse.gravitino.image.repository is required when lakehouse.gravitino.enabled=true" -}}
+    {{- end -}}
+    {{- if not $g.image.tag -}}
+      {{- fail "lakehouse.gravitino.image.tag is required when lakehouse.gravitino.enabled=true" -}}
+    {{- end -}}
+    {{- if eq (lower (toString $g.image.tag)) "latest" -}}
+      {{- fail "lakehouse.gravitino.image.tag must pin a concrete Gravitino release, not latest" -}}
+    {{- end -}}
+    {{- if not (has $g.image.pullPolicy (list "Always" "IfNotPresent" "Never")) -}}
+      {{- fail (printf "lakehouse.gravitino.image.pullPolicy must be one of Always, IfNotPresent, Never (got %v)" $g.image.pullPolicy) -}}
+    {{- end -}}
+    {{- include "ksvc.validate.requireInteger" (dict "value" $g.replicas "path" "lakehouse.gravitino.replicas") -}}
+    {{- $replicas := int $g.replicas -}}
+    {{- if or (lt $replicas 1) (gt $replicas 16) -}}
+      {{- fail (printf "lakehouse.gravitino.replicas must be >= 1 and <= 16 (got %d)" $replicas) -}}
+    {{- end -}}
+    {{- include "ksvc.validate.requireInteger" (dict "value" $g.port "path" "lakehouse.gravitino.port") -}}
+    {{- $port := int $g.port -}}
+    {{- if or (lt $port 1) (gt $port 65535) -}}
+      {{- fail (printf "lakehouse.gravitino.port must be between 1 and 65535 (got %d)" $port) -}}
+    {{- end -}}
+    {{- include "ksvc.validate.requireInteger" (dict "value" $g.iceberg.port "path" "lakehouse.gravitino.iceberg.port") -}}
+    {{- $icebergPort := int $g.iceberg.port -}}
+    {{- if or (lt $icebergPort 1) (gt $icebergPort 65535) -}}
+      {{- fail (printf "lakehouse.gravitino.iceberg.port must be between 1 and 65535 (got %d)" $icebergPort) -}}
+    {{- end -}}
+    {{- if not (kindIs "map" $g.resources) -}}
+      {{- fail "lakehouse.gravitino.resources must be a map" -}}
+    {{- end -}}
+    {{- if and (hasKey $g.resources "requests") (not (kindIs "map" (index $g.resources "requests"))) -}}
+      {{- fail "lakehouse.gravitino.resources.requests must be a map" -}}
+    {{- end -}}
+    {{- if and (hasKey $g.resources "limits") (not (kindIs "map" (index $g.resources "limits"))) -}}
+      {{- fail "lakehouse.gravitino.resources.limits must be a map" -}}
+    {{- end -}}
+    {{- if not (kindIs "map" $g.service) -}}
+      {{- fail "lakehouse.gravitino.service must be a map" -}}
+    {{- end -}}
+    {{- if not (has $g.service.type (list "ClusterIP" "NodePort" "LoadBalancer")) -}}
+      {{- fail (printf "lakehouse.gravitino.service.type must be one of ClusterIP, NodePort, LoadBalancer (got %v)" $g.service.type) -}}
+    {{- end -}}
+    {{- include "ksvc.validate.requireInteger" (dict "value" $g.service.port "path" "lakehouse.gravitino.service.port") -}}
+    {{- $servicePort := int $g.service.port -}}
+    {{- if or (lt $servicePort 1) (gt $servicePort 65535) -}}
+      {{- fail (printf "lakehouse.gravitino.service.port must be between 1 and 65535 (got %d)" $servicePort) -}}
+    {{- end -}}
+    {{- if and $g.service.annotations (not (kindIs "map" $g.service.annotations)) -}}
+      {{- fail "lakehouse.gravitino.service.annotations must be a map" -}}
+    {{- end -}}
+    {{- if and $g.service.labels (not (kindIs "map" $g.service.labels)) -}}
+      {{- fail "lakehouse.gravitino.service.labels must be a map" -}}
+    {{- end -}}
+    {{- if not (kindIs "map" $g.securityContext) -}}
+      {{- fail "lakehouse.gravitino.securityContext must be a map" -}}
+    {{- end -}}
+    {{- if not (kindIs "map" $g.podSecurityContext) -}}
+      {{- fail "lakehouse.gravitino.podSecurityContext must be a map" -}}
+    {{- end -}}
+    {{- if not (kindIs "map" $g.probes) -}}
+      {{- fail "lakehouse.gravitino.probes must be a map" -}}
+    {{- end -}}
+    {{- range $probeName := list "liveness" "readiness" -}}
+      {{- $probe := index $g.probes $probeName | default dict -}}
+      {{- if not (kindIs "map" $probe) -}}
+        {{- fail (printf "lakehouse.gravitino.probes.%s must be a map" $probeName) -}}
+      {{- end -}}
+      {{- if or (not $probe.path) (not (regexMatch "^/" (toString $probe.path))) -}}
+        {{- fail (printf "lakehouse.gravitino.probes.%s.path must start with /" $probeName) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.requireInteger" (dict "value" $probe.port "path" (printf "lakehouse.gravitino.probes.%s.port" $probeName)) -}}
+      {{- $probePort := int $probe.port -}}
+      {{- if or (lt $probePort 1) (gt $probePort 65535) -}}
+        {{- fail (printf "lakehouse.gravitino.probes.%s.port must be between 1 and 65535 (got %d)" $probeName $probePort) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.requireInteger" (dict "value" $probe.initialDelaySeconds "path" (printf "lakehouse.gravitino.probes.%s.initialDelaySeconds" $probeName)) -}}
+      {{- if lt (int $probe.initialDelaySeconds) 0 -}}
+        {{- fail (printf "lakehouse.gravitino.probes.%s.initialDelaySeconds must be >= 0 (got %d)" $probeName (int $probe.initialDelaySeconds)) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.requireInteger" (dict "value" $probe.periodSeconds "path" (printf "lakehouse.gravitino.probes.%s.periodSeconds" $probeName)) -}}
+      {{- if lt (int $probe.periodSeconds) 1 -}}
+        {{- fail (printf "lakehouse.gravitino.probes.%s.periodSeconds must be >= 1 (got %d)" $probeName (int $probe.periodSeconds)) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.requireInteger" (dict "value" $probe.timeoutSeconds "path" (printf "lakehouse.gravitino.probes.%s.timeoutSeconds" $probeName)) -}}
+      {{- if lt (int $probe.timeoutSeconds) 1 -}}
+        {{- fail (printf "lakehouse.gravitino.probes.%s.timeoutSeconds must be >= 1 (got %d)" $probeName (int $probe.timeoutSeconds)) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.requireInteger" (dict "value" $probe.failureThreshold "path" (printf "lakehouse.gravitino.probes.%s.failureThreshold" $probeName)) -}}
+      {{- if lt (int $probe.failureThreshold) 1 -}}
+        {{- fail (printf "lakehouse.gravitino.probes.%s.failureThreshold must be >= 1 (got %d)" $probeName (int $probe.failureThreshold)) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if not (kindIs "map" $g.metastore) -}}
+      {{- fail "lakehouse.gravitino.metastore must be a map" -}}
+    {{- end -}}
+    {{- if not (trim (toString $g.metastore.jdbcUrl)) -}}
+      {{- fail "lakehouse.gravitino.metastore.jdbcUrl is required when lakehouse.gravitino.enabled=true" -}}
+    {{- end -}}
+    {{- if not (or (hasPrefix "jdbc:postgresql:" (toString $g.metastore.jdbcUrl)) (hasPrefix "jdbc:mysql:" (toString $g.metastore.jdbcUrl))) -}}
+      {{- fail (printf "lakehouse.gravitino.metastore.jdbcUrl must be a PostgreSQL or MySQL JDBC URL (got %v)" $g.metastore.jdbcUrl) -}}
+    {{- end -}}
+    {{- include "ksvc.validate.gravitinoSecretRef" (dict "ref" $g.metastore.userSecretRef "path" "lakehouse.gravitino.metastore.userSecretRef") -}}
+    {{- include "ksvc.validate.gravitinoSecretRef" (dict "ref" $g.metastore.passwordSecretRef "path" "lakehouse.gravitino.metastore.passwordSecretRef") -}}
+    {{- if not (kindIs "map" $g.iceberg) -}}
+      {{- fail "lakehouse.gravitino.iceberg must be a map" -}}
+    {{- end -}}
+    {{- if not (trim (toString $g.iceberg.catalogName)) -}}
+      {{- fail "lakehouse.gravitino.iceberg.catalogName is required when lakehouse.gravitino.enabled=true" -}}
+    {{- end -}}
+    {{- if not (kindIs "map" $g.iceberg.jdbc) -}}
+      {{- fail "lakehouse.gravitino.iceberg.jdbc must be a map" -}}
+    {{- end -}}
+    {{- if not (trim (toString $g.iceberg.jdbc.url)) -}}
+      {{- fail "lakehouse.gravitino.iceberg.jdbc.url is required when lakehouse.gravitino.enabled=true" -}}
+    {{- end -}}
+    {{- if not (or (hasPrefix "jdbc:postgresql:" (toString $g.iceberg.jdbc.url)) (hasPrefix "jdbc:mysql:" (toString $g.iceberg.jdbc.url))) -}}
+      {{- fail (printf "lakehouse.gravitino.iceberg.jdbc.url must be a PostgreSQL or MySQL JDBC URL (got %v)" $g.iceberg.jdbc.url) -}}
+    {{- end -}}
+    {{- include "ksvc.validate.gravitinoSecretRef" (dict "ref" $g.iceberg.jdbc.userSecretRef "path" "lakehouse.gravitino.iceberg.jdbc.userSecretRef") -}}
+    {{- include "ksvc.validate.gravitinoSecretRef" (dict "ref" $g.iceberg.jdbc.passwordSecretRef "path" "lakehouse.gravitino.iceberg.jdbc.passwordSecretRef") -}}
+    {{- if not (kindIs "map" $g.iceberg.warehouse) -}}
+      {{- fail "lakehouse.gravitino.iceberg.warehouse must be a map" -}}
+    {{- end -}}
+    {{- $bucketRef := $g.iceberg.warehouse.bucketRef | default "" | toString -}}
+    {{- if not $bucketRef -}}
+      {{- fail "lakehouse.gravitino.iceberg.warehouse.bucketRef is required when lakehouse.gravitino.enabled=true" -}}
+    {{- end -}}
+    {{- if not (hasKey (.Values.objectBuckets | default dict) $bucketRef) -}}
+      {{- fail (printf "lakehouse.gravitino.iceberg.warehouse.bucketRef references '%s' which does not exist in objectBuckets" $bucketRef) -}}
+    {{- end -}}
+    {{- $auth := $g.iceberg.auth | default dict -}}
+    {{- $authSecret := $auth.existingSecret | default dict -}}
+    {{- if or $auth.enabled $authSecret.name $authSecret.key -}}
+      {{- fail "lakehouse.gravitino.iceberg.auth is not supported with the pinned Gravitino 1.3.1 chart wiring — the Iceberg REST endpoint inherits the Gravitino server authenticators and has no Secret-backed client auth configuration; remove iceberg.auth or leave it disabled" -}}
+    {{- end -}}
+    {{- $pdb := $g.podDisruptionBudget | default dict -}}
+    {{- if not (kindIs "map" $pdb) -}}
+      {{- fail "lakehouse.gravitino.podDisruptionBudget must be a map" -}}
+    {{- end -}}
+    {{- $minRaw := index $pdb "minAvailable" -}}
+    {{- $maxRaw := index $pdb "maxUnavailable" -}}
+    {{- $minSet := false -}}
+    {{- $maxSet := false -}}
+    {{- $minInt := 0 -}}
+    {{- if kindIs "string" $minRaw -}}
+      {{- if trim $minRaw -}}
+        {{- if not (regexMatch "^[0-9]+%$" (trim $minRaw)) -}}
+          {{- fail (printf "lakehouse.gravitino.podDisruptionBudget.minAvailable must be a non-negative integer or percentage string (got %v)" $minRaw) -}}
+        {{- end -}}
+        {{- $minSet = true -}}
+      {{- end -}}
+    {{- else -}}
+      {{- include "ksvc.validate.requireInteger" (dict "value" $minRaw "path" "lakehouse.gravitino.podDisruptionBudget.minAvailable") -}}
+      {{- $minInt = int $minRaw -}}
+      {{- if lt $minInt 0 -}}
+        {{- fail (printf "lakehouse.gravitino.podDisruptionBudget.minAvailable must be >= 0 (got %d)" $minInt) -}}
+      {{- end -}}
+      {{- if gt $minInt 0 -}}{{- $minSet = true -}}{{- end -}}
+    {{- end -}}
+    {{- if kindIs "string" $maxRaw -}}
+      {{- if trim $maxRaw -}}
+        {{- if not (regexMatch "^[0-9]+%$" (trim $maxRaw)) -}}
+          {{- fail (printf "lakehouse.gravitino.podDisruptionBudget.maxUnavailable must be a non-negative integer or percentage string (got %v)" $maxRaw) -}}
+        {{- end -}}
+        {{- $maxSet = true -}}
+      {{- end -}}
+    {{- else -}}
+      {{- include "ksvc.validate.requireInteger" (dict "value" $maxRaw "path" "lakehouse.gravitino.podDisruptionBudget.maxUnavailable") -}}
+      {{- $maxInt := int $maxRaw -}}
+      {{- if lt $maxInt 0 -}}
+        {{- fail (printf "lakehouse.gravitino.podDisruptionBudget.maxUnavailable must be >= 0 (got %d)" $maxInt) -}}
+      {{- end -}}
+      {{- if gt $maxInt 0 -}}{{- $maxSet = true -}}{{- end -}}
+    {{- end -}}
+    {{- if and $minSet $maxSet -}}
+      {{- fail "lakehouse.gravitino.podDisruptionBudget: minAvailable and maxUnavailable are mutually exclusive — set one of them to 0" -}}
+    {{- end -}}
+    {{- if and $g.podDisruptionBudget.enabled (not $minSet) (not $maxSet) -}}
+      {{- fail "lakehouse.gravitino.podDisruptionBudget: exactly one of minAvailable or maxUnavailable must be set when enabled" -}}
+    {{- end -}}
+    {{- if and $minSet (kindIs "string" $minRaw) -}}
+    {{- else if and $minSet (gt $minInt $replicas) -}}
+      {{- fail (printf "lakehouse.gravitino.podDisruptionBudget.minAvailable (%d) must be <= lakehouse.gravitino.replicas (%d)" $minInt $replicas) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end }}
+
+{{/*
+ksvc.validate.gravitinoSecretRef — Validate a { name, key } Secret reference used
+by the Gravitino component. Both fields are required when enabled.
+*/}}
+{{- define "ksvc.validate.gravitinoSecretRef" -}}
+{{- $ref := .ref | default dict -}}
+{{- if not (kindIs "map" $ref) -}}
+  {{- fail (printf "%s must be a map" .path) -}}
+{{- end -}}
+{{- $name := $ref.name | default "" | toString -}}
+{{- $key := $ref.key | default "" | toString -}}
+{{- if not $name -}}
+  {{- fail (printf "%s.name is required when lakehouse.gravitino.enabled=true" .path) -}}
+{{- end -}}
+{{- if gt (len $name) 253 -}}
+  {{- fail (printf "%s.name must be <= 253 characters (got %d)" .path (len $name)) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $name) -}}
+  {{- fail (printf "%s.name must be a valid Kubernetes Secret name (got %v)" .path $name) -}}
+{{- end -}}
+{{- if not $key -}}
+  {{- fail (printf "%s.key is required when lakehouse.gravitino.enabled=true" .path) -}}
+{{- end -}}
+{{- if gt (len $key) 253 -}}
+  {{- fail (printf "%s.key must be <= 253 characters (got %d)" .path (len $key)) -}}
+{{- end -}}
+{{- if not (regexMatch "^[-._a-zA-Z0-9]+$" $key) -}}
+  {{- fail (printf "%s.key must be a valid Secret key (got %v)" .path $key) -}}
+{{- end -}}
 {{- end }}
 
 {{/*
