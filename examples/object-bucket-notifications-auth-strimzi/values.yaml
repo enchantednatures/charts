@@ -34,7 +34,7 @@ kafka:
       type: scram
     tls:
       enabled: true
-      # Strimzi's native CA keeps this example free of a cert-manager
-      # dependency. Set certManager.enabled=true for the managed CA chain.
+      # Render the chart-managed cert-manager CA chain and wire it into
+      # Strimzi's clusterCa so kubeconform exercises that CRD path in CI.
       certManager:
-        enabled: false
+        enabled: true

@@ -543,3 +543,53 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "objectBuckets.uploads.notifications.events.put.filter.keyFilters contains duplicate name prefix (prefix/suffix shortcuts also count)"
+
+  - it: should fail for an unknown event under notifications.events
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.puut.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.puut is not a supported event (use put, post, copy, multipart, delete, or delete-marker)"
+
+  - it: should fail for an unknown legacy notification event
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.puut.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.puut is not a supported notification field or event (events must be put, post, copy, multipart, delete, or delete-marker)"
+
+  - it: should fail when topicNameTemplate resolves to an empty name
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "-"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate resolves to "", which must be a DNS-1123 label (lowercase letters, digits, and hyphens, starting and ending alphanumeric)'
+
+  - it: should fail when topicNameTemplate resolves to a name with spaces
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "bad name"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate resolves to "bad name", which must be a DNS-1123 label (lowercase letters, digits, and hyphens, starting and ending alphanumeric)'
+
+  - it: should fail when topicNameTemplate resolves to a name with slashes
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "{bucket}/x"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate resolves to "uploads/x", which must be a DNS-1123 label (lowercase letters, digits, and hyphens, starting and ending alphanumeric)'

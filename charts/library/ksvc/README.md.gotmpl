@@ -305,9 +305,9 @@ Each key in `kafka.sources:` defines a KafkaSource. The `sink` field must refere
 | `kafka.sources.<key>.net.tls.enabled` | Enable TLS for the KafkaSource connection | `false` |
 | `kafka.sources.<key>.net.tls.caCertSecret` | Secret containing the broker CA certificate | `""` |
 | `kafka.sources.<key>.net.tls.caCertKey` | CA certificate key within the Secret | `ca.crt` |
-| `kafka.sources.<key>.net.tls.certSecret` | Secret containing the client certificate (TLS-only/mTLS) | `""` |
+| `kafka.sources.<key>.net.tls.certSecret` | Secret containing the optional client certificate for mTLS | `""` |
 | `kafka.sources.<key>.net.tls.certKey` | Client certificate key within the Secret | `tls.crt` |
-| `kafka.sources.<key>.net.tls.keySecret` | Secret containing the client private key (TLS-only/mTLS) | `""` |
+| `kafka.sources.<key>.net.tls.keySecret` | Secret containing the optional client private key for mTLS | `""` |
 | `kafka.sources.<key>.net.tls.keyKey` | Client private key key within the Secret | `tls.key` |
 | `kafka.sources.<key>.net.sasl.enabled` | Enable SASL for the KafkaSource connection | `false` |
 | `kafka.sources.<key>.net.sasl.mechanism` | `PLAIN`, `SCRAM-SHA-256`, or `SCRAM-SHA-512` | `SCRAM-SHA-512` |
@@ -325,7 +325,7 @@ Each key in `kafka.sources:` defines a KafkaSource. The `sink` field must refere
 `kafka.sources.<key>.net` renders the upstream Knative KafkaSource `spec.net` block. Only enabled sections render; an empty `net` block is never emitted.
 
 *   **TLS + SASL (SASL_SSL):** set `net.tls.enabled` and `net.sasl.enabled`, provide `net.tls.caCertSecret` and the SASL user/password Secrets. Client certificate and key are optional.
-*   **TLS only:** Knative treats this as mTLS. `net.tls.certSecret` and `net.tls.keySecret` are required.
+*   **TLS only (server-authenticated):** set `net.tls.enabled` and `net.tls.caCertSecret`. `net.tls.certSecret` and `net.tls.keySecret` are optional, and must be set together to enable mTLS.
 *   **SASL only:** set `net.sasl.enabled` and provide `userSecret` / `passwordSecret`; no TLS block renders.
 *   The chart creates `<release>-<key>-kafka-sasl-type` with `saslType: <mechanism>` and references it from `spec.net.sasl.type`. Managed clusters also add the managed username to that Secret.
 *   `net.sasl.mechanism` defaults to `SCRAM-SHA-512`; upstream defaults to `PLAIN` when the type is omitted.
@@ -346,7 +346,7 @@ Set `kafka.cluster.enabled: true` and choose `provider: strimzi` or `provider: r
 *   **Redpanda:** renders `Redpanda`, `Topic`, and `User`. Requires the Redpanda operator >= 26.2 and a user-supplied superuser Secret (`kafka.cluster.redpanda.sasl.secretRef`) for SCRAM.
 *   **Topic ownership:** when `topics.create: true` (default), the chart owns the managed cluster's topic lifecycle. Enabling provider auto-create (`kafka.cluster.redpanda.extraClusterSpec.config.cluster.auto_create_topics_enabled` or `kafka.cluster.strimzi.extraSpec.kafka.config["auto.create.topics.enable"]`) fails rendering because it creates a second, unowned topic path and a redundant readiness gate. Set `topics.create: false` only when topics are pre-created or managed outside the chart.
 *   **Bootstrap:** Strimzi `<cluster>-kafka-bootstrap.<namespace>.svc.<global.clusterDomain>:<plainPort|tlsPort>`; Redpanda `<cluster>.<namespace>.svc.<global.clusterDomain>:<tlsPort>`. The defaults are `9092` (plain) and `9093` (TLS), configurable through `kafka.cluster.listeners`.
-*   **TLS:** with `kafka.cluster.tls.certManager.enabled: true` (opt-in; default `false`), the chart creates a self-signed Issuer, a CA Certificate, and a CA Issuer, then wires that issuer into Strimzi (`clusterCa.type: cert-manager`) or Redpanda (`tls.certs.default.issuerRef`). Clients trust `<fullname>-kafka-ca` (`ca.crt`). With cert-manager disabled (the default), Strimzi uses `<cluster>-cluster-ca-cert` and Redpanda uses `<cluster>-default-cert`. Every source must set `net.tls.enabled: true` when `kafka.cluster.tls.enabled` is true; otherwise rendering fails.
+*   **TLS:** with `kafka.cluster.tls.certManager.enabled: true` (opt-in; default `false`), the chart creates a self-signed Issuer, a CA Certificate, and a CA Issuer, then wires that issuer into Strimzi (`clusterCa.type: cert-manager`) or Redpanda (`tls.certs.default.issuerRef`). Clients trust `<fullname>-kafka-ca` (`ca.crt`). With cert-manager disabled (the default), Strimzi uses `<cluster>-cluster-ca-cert` and Redpanda uses `<cluster>-default-cert`. `kafka.cluster.tls.certManager.clientAuth` requires `kafka.cluster.tls.enabled: true` and `certManager.enabled: true`, and is not supported with Strimzi SCRAM authentication. Every source must set `net.tls.enabled: true` when `kafka.cluster.tls.enabled` is true; otherwise rendering fails.
 *   **SASL:** set `kafka.sources.<key>.net.sasl.enabled: true` when `auth.type: scram`. The chart derives the per-source SASL type Secret and the managed user password Secret. Enabling SASL while `auth.type: none` fails rendering rather than producing dangling references.
 *   **Explicit bootstrapServers:** setting a source or broker bootstrap server while the managed cluster is enabled fails rendering rather than silently overriding it.
 *   **Replication:** topic/broker replication factors clamp to `min(replicas, 3)` for Strimzi and `1`/`3` for Redpanda.
@@ -611,16 +611,17 @@ event:
 
 | Field | Description |
 |-------|-------------|
-| `mechanism` | `PLAIN`, `SCRAM-SHA-256`, or `SCRAM-SHA-512`. Defaults to `SCRAM-SHA-512` when managed SCRAM is enabled. |
+| `mechanism` | `PLAIN`, `SCRAM-SHA-256`, or `SCRAM-SHA-512`. Defaults to `SCRAM-SHA-512` when managed SCRAM is enabled. Managed Strimzi listeners only accept `SCRAM-SHA-512`. |
 | `userSecretRef` | `{name, key}` SecretKeySelector override for the Kafka username. Defaults to the chart-rendered Secret `<fullname>-object-bucket-kafka-auth` with key `user`. |
 | `passwordSecretRef` | `{name, key}` SecretKeySelector override for the Kafka password. Defaults to the managed `KafkaUser`/`User` password Secret with key `password`. |
 | `useSSL` | Defaults to `kafka.cluster.tls.enabled`. Redpanda with TLS enabled only exposes the TLS listener, so `false` is rejected there. |
 | `disableVerifySSL` | Defaults to `true` when `useSSL: true`. Rook's `CephBucketTopic` Kafka endpoint has no CA reference, so the RGW client cannot be given the chart CA. Set it to `false` only when the RGW pods already trust the Kafka CA. |
 
 The chart derives the managed username and password from the managed
-`KafkaUser`/`User`. To use a different mechanism (`PLAIN` or
-`SCRAM-SHA-256`), set both `userSecretRef` and `passwordSecretRef` to Secrets for
-a user you manage; the chart will not mix custom references with the managed
+`KafkaUser`/`User`. The chart-managed Strimzi listener is fixed to
+`SCRAM-SHA-512`; to use `PLAIN` or `SCRAM-SHA-256`, use `kafka.cluster.provider:
+redpanda` and set both `userSecretRef` and `passwordSecretRef` to Secrets for a
+user you manage. The chart will not mix custom references with the managed
 SCRAM-SHA-512 user.
 
 mTLS is not supported for bucket notifications because Rook's Kafka endpoint has
@@ -766,9 +767,11 @@ kafka:
         secretRef: redpanda-superusers
 ```
 
-Redpanda TLS requires cert-manager. The Redpanda operator creates/adopts the
-per-user password Secret; the `users.txt` superuser Secret is separate and is
-still required for cluster administration.
+With `kafka.cluster.tls.certManager.enabled: false` (the default), Redpanda
+uses its operator-generated default certificate (`<cluster>-default-cert`);
+enable `certManager.enabled` to have the chart manage the CA chain. The
+Redpanda operator creates/adopts the per-user password Secret; the `users.txt`
+superuser Secret is separate and is still required for cluster administration.
 
 Ceph RGW does not emit read/GET events, and overwriting an object is reported as `s3:ObjectCreated:Put` (the same event as a new write). Use `put` for both creates and overwrites.
 

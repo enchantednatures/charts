@@ -492,6 +492,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
        not depend on the Knative Broker (whose TLS auth Secret cannot be
        composed declaratively from a cert-manager Secret). --- */}}
   {{- $eventOrder := list "put" "post" "copy" "multipart" "delete" "delete-marker" -}}
+  {{- $notificationFields := list "enabled" "sink" "topicNameTemplate" "mechanism" "userSecretRef" "passwordSecretRef" "useSSL" "disableVerifySSL" "events" -}}
   {{- $defaultEnabled := dict "put" true "delete" true "post" false "copy" false "multipart" false "delete-marker" false -}}
   {{- $notificationDefaults := dict
     "enabled" false
@@ -522,14 +523,26 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   {{- range $bucketKey, $bucket := $buckets -}}
     {{- $raw := $bucket.notifications | default dict -}}
     {{- if not (kindIs "map" $raw) -}}{{- $raw = dict -}}{{- end -}}
+    {{- range $eventName, $_ := $raw -}}
+      {{- if not (or (has $eventName $eventOrder) (has $eventName $notificationFields)) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.%s is not a supported notification field or event (events must be put, post, copy, multipart, delete, or delete-marker)" $bucketKey $eventName) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $rawEvents := $raw.events | default dict -}}
+    {{- if not (kindIs "map" $rawEvents) -}}
+      {{- fail (printf "objectBuckets.%s.notifications.events must be a map" $bucketKey) -}}
+    {{- end -}}
+    {{- range $eventName, $_ := $rawEvents -}}
+      {{- if not (has $eventName $eventOrder) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.events.%s is not a supported event (use put, post, copy, multipart, delete, or delete-marker)" $bucketKey $eventName) -}}
+      {{- end -}}
+    {{- end -}}
     {{- $eventsRaw := dict -}}
     {{- range $eventName, $eventRaw := $raw -}}
       {{- if has $eventName $eventOrder -}}{{- $_ := set $eventsRaw $eventName $eventRaw -}}{{- end -}}
     {{- end -}}
-    {{- if hasKey $raw "events" -}}
-      {{- range $eventName, $eventRaw := ($raw.events | default dict) -}}
-        {{- $_ := set $eventsRaw $eventName $eventRaw -}}
-      {{- end -}}
+    {{- range $eventName, $eventRaw := $rawEvents -}}
+      {{- $_ := set $eventsRaw $eventName $eventRaw -}}
     {{- end -}}
     {{- $enabledAll := false -}}
     {{- if hasKey $raw "enabled" -}}{{- $enabledAll = ($raw.enabled | default false) -}}{{- end -}}

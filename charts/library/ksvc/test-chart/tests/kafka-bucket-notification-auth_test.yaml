@@ -273,10 +273,12 @@ tests:
         containsDocument:
           kind: KafkaTopic
 
-  - it: accepts custom Secret refs and a non-default mechanism
+  - it: accepts custom Secret refs and a non-default mechanism on Redpanda
     set:
       kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
       kafka.cluster.auth.type: scram
+      kafka.cluster.redpanda.sasl.secretRef: redpanda-superusers
       objectBuckets.uploads.notifications.events.put.mechanism: SCRAM-SHA-256
       objectBuckets.uploads.notifications.events.put.userSecretRef.name: custom-kafka-auth
       objectBuckets.uploads.notifications.events.put.userSecretRef.key: username
@@ -302,7 +304,9 @@ tests:
   - it: inherits auth settings from the notifications block
     set:
       kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
       kafka.cluster.auth.type: scram
+      kafka.cluster.redpanda.sasl.secretRef: redpanda-superusers
       objectBuckets.uploads.notifications.mechanism: SCRAM-SHA-256
       objectBuckets.uploads.notifications.userSecretRef.name: bucket-kafka-auth
       objectBuckets.uploads.notifications.passwordSecretRef.name: bucket-kafka-password
@@ -328,6 +332,18 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "objectBuckets.uploads.notifications.events.put.mechanism=PLAIN cannot use the managed Kafka user, which is SCRAM-SHA-512; set both userSecretRef and passwordSecretRef to custom Secrets or use SCRAM-SHA-512"
+
+  - it: rejects a non-SCRAM-SHA-512 mechanism on the managed Strimzi listener
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.auth.type: scram
+      objectBuckets.uploads.notifications.events.put.mechanism: SCRAM-SHA-256
+      objectBuckets.uploads.notifications.events.put.userSecretRef.name: custom-kafka-auth
+      objectBuckets.uploads.notifications.events.put.passwordSecretRef.name: custom-kafka-password
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.mechanism=SCRAM-SHA-256 is not supported for the chart-managed Strimzi listener, which only accepts SCRAM-SHA-512; set mechanism=SCRAM-SHA-512 or use kafka.cluster.provider=redpanda with custom Secret references"
 
   - it: rejects a partial custom Secret ref pair
     set:

@@ -457,9 +457,10 @@ kafka:
           passwordKey: password
 ```
 
-TLS-only is treated by Knative as mTLS, so `certSecret` and `keySecret` are
-required in that case. SASL-only renders no TLS block. The chart creates a
-`<release>-<key>-kafka-sasl-type` Secret for the mechanism.
+TLS-only is server-authenticated when only `caCertSecret` is set; set
+`certSecret` and `keySecret` together to enable mTLS. SASL-only renders no TLS
+block. The chart creates a `<release>-<key>-kafka-sasl-type` Secret for the
+mechanism.
 
 ## 1.0.0: API freeze
 

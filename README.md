@@ -109,7 +109,7 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | Kyverno | 3.9.1 chart; 1.19.1 CLI | >= 1.16 | `policies.kyverno.io/v1beta1` on Kyverno 1.16, `policies.kyverno.io/v1` on >= 1.17. |
 | Prometheus Operator | v0.94.2 | `monitoring.coreos.com/v1` | Renders `PodMonitor` and `PrometheusRule`; a Prometheus instance is also required by Flagger. |
 | Strimzi | 1.3.0 | `kafka.strimzi.io/v1` | Managed Kafka only; requires Kubernetes >= 1.32. |
-| Redpanda operator | 26.2.5 | `cluster.redpanda.com/v1alpha2` | Managed Kafka only; TLS requires cert-manager. |
+| Redpanda operator | 26.2.5 | `cluster.redpanda.com/v1alpha2` | Managed Kafka only; TLS uses the operator default certificate unless `kafka.cluster.tls.certManager.enabled: true`. |
 | lib-bucket-provisioner | commit `be094b8c7ee9aa948aeaaa7ff6ee6e5f359393ad` (master) | `objectbucket.io/v1alpha1` | The only release tag (`kubernetes-v1.14.1`) ships an `apiextensions.k8s.io/v1beta1` CRD, which Kubernetes >= 1.22 no longer serves. The Makefile therefore pins the master commit that renders `apiextensions.k8s.io/v1`. |
 | Rook | v1.21.1 (CI CRDs) | `ceph.rook.io/v1`; >= 1.18 for authenticated notifications | Bucket notifications render `CephBucketTopic`/`CephBucketNotification`; install them with `make install-rook-crds`. The Rook operator must be running. Notifications support plaintext or SCRAM authentication with optional TLS; the authenticated/TLS path is Experimental. |
 

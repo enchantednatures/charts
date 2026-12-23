@@ -157,9 +157,6 @@ Call this from the loader to catch misconfigurations early.
       {{- if kindIs "map" $events -}}
         {{- range $eventKey := $eventOrder -}}
           {{- $notification := index $events $eventKey | default dict -}}
-          {{- if not (has $eventKey $eventOrder) -}}
-            {{- fail (printf "objectBuckets.%s.notifications.events.%s is not a supported event (use put, post, copy, multipart, delete, or delete-marker)" $key $eventKey) -}}
-          {{- end -}}
           {{- if not (kindIs "map" $notification) -}}
             {{- fail (printf "objectBuckets.%s.notifications.events.%s must be a map" $key $eventKey) -}}
           {{- end -}}
@@ -201,6 +198,9 @@ Call this from the loader to catch misconfigurations early.
               {{- if ne $managedUserRef $managedPasswordRef -}}
                 {{- fail (printf "objectBuckets.%s.notifications.events.%s mixes custom Secret references with the managed Kafka user; set both userSecretRef and passwordSecretRef to custom Secrets or leave both unset to use the managed SCRAM-SHA-512 user" $key $eventKey) -}}
               {{- end -}}
+              {{- if and (eq $provider "strimzi") (ne $mechanism "SCRAM-SHA-512") -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.mechanism=%s is not supported for the chart-managed Strimzi listener, which only accepts SCRAM-SHA-512; set mechanism=SCRAM-SHA-512 or use kafka.cluster.provider=redpanda with custom Secret references" $key $eventKey $mechanism) -}}
+              {{- end -}}
             {{- end -}}
             {{- if $useSSL -}}
               {{- if not $clusterTLS -}}
@@ -237,6 +237,9 @@ Call this from the loader to catch misconfigurations early.
             {{- $topicName := include "ksvc.objectBucketNotificationTopicName" (dict "root" $ "bucketKey" $key "eventKey" $eventKey) -}}
             {{- if contains "{" $topicName -}}
               {{- fail (printf "objectBuckets.%s.notifications.events.%s.topicNameTemplate contains an unknown placeholder (resolved: %s)" $key $eventKey $topicName) -}}
+            {{- end -}}
+            {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $topicName) -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.topicNameTemplate resolves to %q, which must be a DNS-1123 label (lowercase letters, digits, and hyphens, starting and ending alphanumeric)" $key $eventKey $topicName) -}}
             {{- end -}}
             {{- if hasKey $notificationTopics $topicName -}}
               {{- fail (printf "objectBuckets.%s.notifications.events.%s derives Kafka topic %s, which is already used by another notification" $key $eventKey $topicName) -}}
@@ -379,6 +382,18 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
     {{- if and $cluster.auth.username (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $cluster.auth.username)) -}}
       {{- fail (printf "kafka.cluster.auth.username must be a DNS-1123 label (got %v)" $cluster.auth.username) -}}
+    {{- end -}}
+    {{- $clusterCM := $cluster.tls.certManager | default dict -}}
+    {{- if $clusterCM.clientAuth -}}
+      {{- if not $cluster.tls.enabled -}}
+        {{- fail "kafka.cluster.tls.certManager.clientAuth requires kafka.cluster.tls.enabled=true" -}}
+      {{- end -}}
+      {{- if not $clusterCM.enabled -}}
+        {{- fail "kafka.cluster.tls.certManager.clientAuth requires kafka.cluster.tls.certManager.enabled=true — the client certificate is issued by the chart-managed cert-manager chain" -}}
+      {{- end -}}
+      {{- if and (eq $cluster.provider "strimzi") (eq $cluster.auth.type "scram") -}}
+        {{- fail "kafka.cluster.tls.certManager.clientAuth is not supported with kafka.cluster.provider=strimzi and kafka.cluster.auth.type=scram — Strimzi listeners use SCRAM-SHA-512 authentication, not mTLS" -}}
+      {{- end -}}
     {{- end -}}
     {{- include "ksvc.validate.requireInteger" (dict "value" $cluster.topics.partitions "path" "kafka.cluster.topics.partitions") -}}
     {{- if lt (int $cluster.topics.partitions) 1 -}}

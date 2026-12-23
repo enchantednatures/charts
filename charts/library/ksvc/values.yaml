@@ -66,6 +66,9 @@ global:
 #     `notifications` and overridden per event:
 #       mechanism         PLAIN, SCRAM-SHA-256, or SCRAM-SHA-512. Defaults to
 #                         SCRAM-SHA-512 when kafka.cluster.auth.type=scram.
+#                         Managed Strimzi listeners only accept SCRAM-SHA-512;
+#                         custom mechanisms require provider=redpanda and custom
+#                         Secret references.
 #       userSecretRef     SecretKeySelector override ({name, key}) for the
 #                         Kafka username; defaults to the chart-rendered
 #                         managed-user Secret.
@@ -595,8 +598,9 @@ postgres:
 #         topic: my-commands
 #         sink: worker
 #
-# TLS/SASL is configured per source under `net`. TLS-only uses mTLS and
-# requires a client certificate and key; SASL_SSL needs the CA plus credentials.
+# TLS/SASL is configured per source under `net`. TLS-only is
+# server-authenticated by default; set certSecret and keySecret together to
+# enable mTLS. SASL_SSL needs the CA plus credentials.
 # Example:
 #   kafka:
 #     sources:
@@ -677,6 +681,8 @@ kafka:
         # -- Override the generated CA Issuer name (`<fullname>-kafka-ca-issuer`).
         caIssuerName: ""
         # -- Also issue a client certificate for mTLS (KafkaSource and app).
+        # Requires kafka.cluster.tls.enabled=true and certManager.enabled=true;
+        # not supported with Strimzi SCRAM authentication.
         clientAuth: false
     auth:
       # -- Managed authentication type (`none` or `scram`). With `scram`, the
