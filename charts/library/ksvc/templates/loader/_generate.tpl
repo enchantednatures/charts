@@ -96,7 +96,7 @@ merged. We must apply defaults explicitly before rendering.
   {{- if and .Values.kafka .Values.kafka.cluster .Values.kafka.cluster.enabled }}
 ---
   {{- include "ksvc.class.kafkaCluster" . | nindent 0 }}
-  {{- if and .Values.kafka.cluster.topics.create (or .Values.kafka.sources (include "ksvc.hasObjectBucketNotifications" .)) }}
+  {{- if and .Values.kafka.cluster.topics.create (or .Values.kafka.sources .Values.kafka.topics (include "ksvc.hasObjectBucketNotifications" .)) }}
 ---
   {{- include "ksvc.class.kafkaTopics" . | nindent 0 }}
   {{- end }}
@@ -465,6 +465,29 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   {{- end -}}
   {{- $_ := set $kafka "cluster" (mustMergeOverwrite (deepCopy $clusterDefaults) $cluster) -}}
   {{- $cluster = $kafka.cluster -}}
+
+  {{- /* --- kafka.topics (chart-managed publish topics) defaults --- */ -}}
+  {{- if or (not (hasKey $kafka "topics")) (kindIs "invalid" $kafka.topics) -}}
+    {{- $_ := set $kafka "topics" dict -}}
+  {{- end -}}
+  {{- if and (kindIs "map" $kafka.topics) (gt (len $kafka.topics) 0) -}}
+    {{- $defaultTopicReplicationFactor := int (include "ksvc.kafkaTopicReplicationFactor" $) -}}
+    {{- range $key, $entry := $kafka.topics -}}
+      {{- if kindIs "map" $entry -}}
+        {{- $merged := deepCopy $entry -}}
+        {{- if or (not (hasKey $merged "topic")) (kindIs "invalid" $merged.topic) (and (kindIs "string" $merged.topic) (eq $merged.topic "")) -}}
+          {{- $_ := set $merged "topic" $key -}}
+        {{- end -}}
+        {{- if not (hasKey $merged "partitions") -}}
+          {{- $_ := set $merged "partitions" (int $cluster.topics.partitions) -}}
+        {{- end -}}
+        {{- if not (hasKey $merged "replicationFactor") -}}
+          {{- $_ := set $merged "replicationFactor" $defaultTopicReplicationFactor -}}
+        {{- end -}}
+        {{- $_ := set $kafka.topics $key $merged -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
 
   {{- range $key, $source := $kafka.sources }}
     {{- $merged := mustMergeOverwrite (deepCopy $kafkaSourceDefaults) $source -}}

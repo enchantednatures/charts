@@ -239,6 +239,17 @@
             "$ref": "#/$defs/kafkaSourceEntry"
           }
         },
+        "topics": {
+          "type": "object",
+          "description": "Map of chart-managed publish topic entries. Keys must be DNS-1123 labels; each entry defaults topic to the key, partitions to kafka.cluster.topics.partitions, and replicationFactor to the existing ksvc.kafkaTopicReplicationFactor clamp. Requires kafka.cluster.enabled=true.",
+          "propertyNames": {
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+            "maxLength": 63
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/kafkaTopicEntry"
+          }
+        },
         "broker": {
           "type": "object",
           "additionalProperties": false,
@@ -1507,6 +1518,27 @@
               }
             }
           }
+        }
+      }
+    },
+    "kafkaTopicEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "topic": {
+          "type": "string",
+          "description": "Kafka topic name. Defaults to the kafka.topics map key when omitted or empty."
+        },
+        "partitions": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Partition count for created topic resources. Defaults to kafka.cluster.topics.partitions."
+        },
+        "replicationFactor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Replication factor override for created topic resources, clamped by ksvc.kafkaTopicReplicationFactor."
         }
       }
     },

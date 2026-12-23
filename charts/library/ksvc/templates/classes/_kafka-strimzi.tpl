@@ -85,6 +85,14 @@ spec:
 {{- $cluster := $root.Values.kafka.cluster -}}
 {{- $name := .name -}}
 {{- $topic := .topic -}}
+{{- $partitions := $cluster.topics.partitions -}}
+{{- if and (hasKey . "partitions") (not (kindIs "invalid" .partitions)) -}}
+{{- $partitions = .partitions -}}
+{{- end -}}
+{{- $replicationFactor := include "ksvc.kafkaTopicReplicationFactor" $root -}}
+{{- if and (hasKey . "replicationFactor") (not (kindIs "invalid" .replicationFactor)) -}}
+{{- $replicationFactor = .replicationFactor -}}
+{{- end -}}
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
@@ -94,8 +102,8 @@ metadata:
     {{- include "ksvc.labels" $root | nindent 4 }}
     strimzi.io/cluster: {{ include "ksvc.kafkaClusterName" $root }}
 spec:
-  partitions: {{ int $cluster.topics.partitions }}
-  replicas: {{ int (include "ksvc.kafkaTopicReplicationFactor" $root) }}
+  partitions: {{ int $partitions }}
+  replicas: {{ int $replicationFactor }}
   {{- if ne $topic $name }}
   topicName: {{ $topic }}
   {{- end }}
@@ -105,9 +113,28 @@ spec:
 {{- $topics := dict -}}
 {{- $groups := dict -}}
 {{- range $key, $source := .Values.kafka.sources -}}
-{{- $_ := set $topics $source.topic true -}}
+{{- $ops := index $topics $source.topic | default dict -}}
+{{- $_ := set $ops "Read" true -}}
+{{- $_ := set $ops "Describe" true -}}
+{{- $_ := set $topics $source.topic $ops -}}
 {{- $group := default (include "ksvc.kafkaConsumerGroup" (dict "root" $ "key" $key)) $source.consumerGroup -}}
 {{- $_ := set $groups $group true -}}
+{{- end -}}
+{{- $notificationTopics := dict -}}
+{{- include "ksvc.collectObjectBucketNotificationTopics" (dict "root" . "topics" $notificationTopics) -}}
+{{- range $topic, $_ := $notificationTopics -}}
+{{- $ops := index $topics $topic | default dict -}}
+{{- $_ := set $ops "Write" true -}}
+{{- $_ := set $ops "Describe" true -}}
+{{- $_ := set $topics $topic $ops -}}
+{{- end -}}
+{{- range $key, $entry := (.Values.kafka.topics | default dict) -}}
+{{- if and (kindIs "map" $entry) $entry.topic -}}
+{{- $ops := index $topics $entry.topic | default dict -}}
+{{- $_ := set $ops "Write" true -}}
+{{- $_ := set $ops "Describe" true -}}
+{{- $_ := set $topics $entry.topic $ops -}}
+{{- end -}}
 {{- end }}
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaUser
@@ -124,14 +151,26 @@ spec:
     type: simple
     acls:
     {{- if or $topics $groups }}
-      {{- range $topic, $_ := $topics }}
+      {{- range $topic, $ops := $topics }}
       - resource:
           type: topic
           name: {{ $topic }}
           patternType: literal
         operations:
+          {{- if hasKey $ops "Read" }}
           - Read
           - Describe
+          {{- if hasKey $ops "Write" }}
+          - Write
+          {{- end }}
+          {{- else }}
+          {{- if hasKey $ops "Write" }}
+          - Write
+          {{- end }}
+          {{- if hasKey $ops "Describe" }}
+          - Describe
+          {{- end }}
+          {{- end }}
         host: "*"
       {{- end }}
       {{- range $group, $_ := $groups }}

@@ -39,7 +39,7 @@ Consumer Chart
               └── Global resources
                     ├── ObjectBucketClaim (per objectBuckets entry, opt-in)
                     ├── CephBucketTopic + CephBucketNotification (per enabled event, opt-in)
-                    ├── KafkaTopic for bucket notifications (managed Kafka, opt-in)
+                    ├── KafkaTopic/Topic for bucket notifications and publish topics (managed Kafka, opt-in)
                     ├── CNPG Cluster, Pooler, Backup, ObjectStore, PodMonitor, Alerts
                     └── Dragonfly
 ```
@@ -125,6 +125,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
 | **Object Buckets (opt-in)** | ObjectBucketClaim (per entry in `objectBuckets`) | Global |
 | **App bucket access (opt-in)** | Env/envFrom entries on the referenced Knative Service or Deployment | Per-service |
 | **Bucket notifications (opt-in)** | CephBucketTopic + CephBucketNotification + KafkaTopic/Topic (per enabled event) | Global |
+| **Kafka publish topics (opt-in)** | KafkaTopic/Topic (per distinct entry in `kafka.topics`, when `kafka.cluster.topics.create: true`) | Global |
 | **Kyverno (opt-in)** | NamespacedValidatingPolicy (3x: Knative scaling, CNPG instances, Dragonfly replicas/PDB) | Namespace |
 
 ## Feature maturity
@@ -260,9 +261,10 @@ sections following the table.
 | kafka.cluster.strimzi.nodePoolExtraSpec | object | `{}` | Extra fields merged into the KafkaNodePool `spec`. |
 | kafka.cluster.strimzi.version | string | `""` | Strimzi Kafka version (empty uses the operator default). |
 | kafka.cluster.tls.enabled | bool | `false` | Enable the internal TLS listener. |
-| kafka.cluster.topics.create | bool | `true` | Create the source topics on the managed cluster. The chart owns the managed topic lifecycle: enabling provider auto-create (Redpanda `auto_create_topics_enabled` or Strimzi `auto.create.topics.enable`) while this is true fails rendering. Each topic adds a Topic/KafkaTopic readiness gate to the Helm release. |
-| kafka.cluster.topics.partitions | int | `3` | Partition count for created topics. |
+| kafka.cluster.topics.create | bool | `true` | Create managed topic resources (source, enabled bucket-notification, and `kafka.topics` publish topics) on the cluster. The chart owns the managed topic lifecycle: enabling provider auto-create (Redpanda `auto_create_topics_enabled` or Strimzi `auto.create.topics.enable`) while this is true fails rendering. Each topic adds a Topic/KafkaTopic readiness gate to the Helm release. Set to false to render no topic CRs; the topics must already exist, while publish-topic ACLs still apply. |
+| kafka.cluster.topics.partitions | int | `3` | Default partition count for created topics. |
 | kafka.sources | object | `{}` | Map of KafkaSource entries, keyed by source name. Each key renders a KafkaSource named `<release>-<key>-kafka-source`; every entry's `sink` must reference a key in `services` (validated at render time). See the Kafka Event Sources section for the per-entry schema. |
+| kafka.topics | object | `{}` | Map of Kafka publish topic entries, keyed by a DNS-1123 label. Each entry renders a topic resource when `kafka.cluster.topics.create` is true and grants the managed SCRAM user `Write`/`Describe` ACLs. Requires `kafka.cluster.enabled: true`; with `kafka.cluster.topics.create: false`, the topics must pre-exist. See the Kafka section of the chart README for the per-entry schema. |
 | kafka.triggers | object | `{}` | Map of Kafka Trigger entries, keyed by trigger name. Each key renders a Trigger named `<release>-<key>-trigger`; every entry's `subscriber` must reference a key in `services` (validated at render time). Requires `kafka.broker.enabled: true`. See the Kafka Event Sources section for the per-entry schema. |
 | kyverno.enabled | bool | `false` | Render the Kyverno admission policies. |
 | kyverno.scaling.apiVersion | string | `"policies.kyverno.io/v1beta1"` | Policy `apiVersion` (`policies.kyverno.io/v1beta1` for Kyverno >= 1.16, `policies.kyverno.io/v1` for Kyverno >= 1.17). |
@@ -550,13 +552,51 @@ Set `kafka.cluster.enabled: true` and choose `provider: strimzi` or `provider: r
 
 *   **Strimzi:** renders `KafkaNodePool` + `Kafka`, and `KafkaTopic` / `KafkaUser` when `topics.create` / `auth.type: scram` are enabled. Requires Strimzi >= 1.0 and Kubernetes >= 1.32. `kafka.cluster.name` must be a DNS-1123 label of at most 47 characters so derived Service names stay within 63.
 *   **Redpanda:** renders `Redpanda`, `Topic`, and `User`. Requires the Redpanda operator >= 26.2 and a user-supplied superuser Secret (`kafka.cluster.redpanda.sasl.secretRef`) for SCRAM.
-*   **Topic ownership:** when `topics.create: true` (default), the chart owns the managed cluster's topic lifecycle. Enabling provider auto-create (`kafka.cluster.redpanda.extraClusterSpec.config.cluster.auto_create_topics_enabled` or `kafka.cluster.strimzi.extraSpec.kafka.config["auto.create.topics.enable"]`) fails rendering because it creates a second, unowned topic path and a redundant readiness gate. Set `topics.create: false` only when topics are pre-created or managed outside the chart.
+*   **Topic ownership:** when `topics.create: true` (default), the chart owns the managed cluster's topic lifecycle for source topics, enabled bucket-notification topics, and `kafka.topics` publish topics. Enabling provider auto-create (`kafka.cluster.redpanda.extraClusterSpec.config.cluster.auto_create_topics_enabled` or `kafka.cluster.strimzi.extraSpec.kafka.config["auto.create.topics.enable"]`) fails rendering because it creates a second, unowned topic path and a redundant readiness gate. Set `topics.create: false` only when topics are pre-created or managed outside the chart; no topic CRs render, but publish-topic ACLs still apply and the topics must already exist.
 *   **Bootstrap:** Strimzi `<cluster>-kafka-bootstrap.<namespace>.svc.<global.clusterDomain>:<plainPort|tlsPort>`; Redpanda `<cluster>.<namespace>.svc.<global.clusterDomain>:<tlsPort>`. The defaults are `9092` (plain) and `9093` (TLS), configurable through `kafka.cluster.listeners`.
 *   **TLS:** managed Strimzi derives `<cluster>-cluster-ca-cert` (`ca.crt`); Redpanda derives `<cluster>-default-cert` (`ca.crt`). Redpanda TLS requires cert-manager. Every source must set `net.tls.enabled: true` when `kafka.cluster.tls.enabled` is true; otherwise rendering fails.
 *   **SASL:** set `kafka.sources.<key>.net.sasl.enabled: true` when `auth.type: scram`. The chart derives the per-source SASL type Secret and the managed user password Secret. Enabling SASL while `auth.type: none` fails rendering rather than producing dangling references.
 *   **Explicit bootstrapServers:** setting a source or broker bootstrap server while the managed cluster is enabled fails rendering rather than silently overriding it.
 *   **Replication:** topic/broker replication factors clamp to `min(replicas, 3)` for Strimzi and `1`/`3` for Redpanda.
 *   **Operators:** the chart never installs Strimzi, Redpanda, Knative, or their CRDs. `make install-strimzi-crds` and `make install-redpanda-crds` install CRDs only; `hack/install-strimzi-operator.sh` and `hack/install-redpanda-operator.sh` install the operators for Kind e2e.
+
+#### Kafka Publish Topics (Opt-In)
+
+`kafka.topics` declares chart-managed publish topics independently of `kafka.sources`. It requires `kafka.cluster.enabled: true`. Each entry supports:
+
+| Key | Description | Default |
+|-----|-------------|---------|
+| `kafka.topics.<key>.topic` | Kafka topic name. Map keys must be DNS-1123 labels; Strimzi sanitizes metadata names with `ksvc.kafkaTopicName`, while Redpanda topic names must be DNS-1123 subdomains | map key |
+| `kafka.topics.<key>.partitions` | Partition count for the rendered topic resource (integer >= 1) | `kafka.cluster.topics.partitions` |
+| `kafka.topics.<key>.replicationFactor` | Replication factor override (integer 1-16), clamped against `ksvc.kafkaTopicReplicationFactor` | existing replication clamp |
+
+```yaml
+kafka:
+  cluster:
+    enabled: true
+    provider: strimzi
+    auth:
+      type: scram
+    topics:
+      create: true
+      partitions: 3
+  topics:
+    outgoing-events:
+      topic: outgoing-events
+      partitions: 6
+      replicationFactor: 2
+  sources:
+    incoming-events:
+      topic: incoming-events
+      sink: processor
+      net:
+        sasl:
+          enabled: true
+```
+
+When `kafka.cluster.topics.create: true`, the chart renders one `KafkaTopic` (Strimzi) or `Topic` (Redpanda) per distinct source, enabled bucket-notification, and `kafka.topics` topic with the usual replication clamp and labels. When `kafka.cluster.topics.create: false`, no topic CRs render and the publish topics must pre-exist; provider auto-create overrides are still rejected while `create` is true. Validation rejects invalid map keys, provider-invalid topic names, non-integer or out-of-range partition/replication values, duplicate `kafka.topics` declarations, and metadata-name collisions between derived source/notification topics and declared publish topics.
+
+Managed-user ACLs are deduplicated per topic. Source topics keep `Read` and `Describe` on Strimzi (Redpanda already grants `Read`, `Describe`, and `Write` on source topics). Every `kafka.topics` publish topic grants `Write` and `Describe`; when a topic is both a source or notification topic and a publish topic, one ACL entry carries the union of required operations. Consumer-group ACLs are unchanged.
 
 #### Managed Kafka install time and Helm wait surface
 
@@ -1032,6 +1072,7 @@ The [examples/](../../../examples/) directory contains reference implementations
 *   **kafka-source-net** — KafkaSource with TLS and SASL against an external Kafka cluster.
 *   **kafka-strimzi** — Managed Strimzi cluster with TLS, SCRAM, topics, users, and a shared project topic.
 *   **kafka-redpanda** — Managed Redpanda cluster with managed topics and a shared project topic.
+*   **kafka-publish-topics** — Managed Strimzi cluster with a service consuming `incoming-events` and publishing to a distinct `outgoing-events` topic.
 *   **generated-managed-kafka** — Values snapshot from a generated managed-Redpanda project with a Broker, Triggers, DLQ sources, and Ceph RGW bucket notifications.
 *   **dragonfly-cache** — Knative service with DragonflyDB caching, auth, TLS, and snapshots.
 *   **longrunning-websocket** — Websocket gateway as a standard Deployment workload with a ClientIP core Service, a PodDisruptionBudget, and a preStop drain delay.

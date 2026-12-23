@@ -122,11 +122,36 @@ notification exists. Used to decide whether to render Kafka topic resources.
 {{- $found := false -}}
 {{- range $bucketKey, $bucket := .Values.objectBuckets -}}
 {{- $notifications := $bucket.notifications | default dict -}}
+{{- if kindIs "map" $notifications -}}
 {{- range $eventKey, $notification := $notifications -}}
-{{- if $notification.enabled -}}{{- $found = true -}}{{- end -}}
+{{- if and (kindIs "map" $notification) $notification.enabled -}}{{- $found = true -}}{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if $found -}}true{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.collectObjectBucketNotificationTopics — add every enabled bucket
+notification topic to the passed-in "topics" dict. Used by managed topic
+rendering and Kafka user ACLs so notification topics share the same
+deduplication and publish-topic operation union.
+Expects context: dict with "root" and "topics".
+*/}}
+{{- define "ksvc.collectObjectBucketNotificationTopics" -}}
+{{- $root := .root -}}
+{{- $topics := .topics -}}
+{{- range $bucketKey, $bucket := $root.Values.objectBuckets -}}
+{{- $notifications := $bucket.notifications | default dict -}}
+{{- if kindIs "map" $notifications -}}
+{{- range $eventKey, $notification := $notifications -}}
+{{- if and (kindIs "map" $notification) $notification.enabled -}}
+{{- $topicName := include "ksvc.objectBucketNotificationTopicName" (dict "root" $root "bucketKey" $bucketKey "eventKey" $eventKey) -}}
+{{- $_ := set $topics $topicName true -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end }}
 
 {{- define "ksvc.postgresName" -}}
@@ -256,6 +281,21 @@ notification exists. Used to decide whether to render Kafka topic resources.
 {{- else -}}
 {{- if lt $replicas 3 -}}{{- $replicas -}}{{- else -}}3{{- end -}}
 {{- end -}}
+{{- end }}
+
+{{/*
+ksvc.kafkaTopicReplicationFactorFor — Resolve a per-topic replicationFactor
+override, defaulting to and clamping against ksvc.kafkaTopicReplicationFactor.
+Expects context: dict with "root" and optional "replicationFactor".
+*/}}
+{{- define "ksvc.kafkaTopicReplicationFactorFor" -}}
+{{- $max := int (include "ksvc.kafkaTopicReplicationFactor" .root) -}}
+{{- $rf := $max -}}
+{{- if and (hasKey . "replicationFactor") (not (kindIs "invalid" .replicationFactor)) -}}
+{{- $rf = int .replicationFactor -}}
+{{- end -}}
+{{- if gt $rf $max -}}{{- $rf = $max -}}{{- end -}}
+{{- $rf -}}
 {{- end }}
 
 {{- define "ksvc.kafkaMinInSyncReplicas" -}}

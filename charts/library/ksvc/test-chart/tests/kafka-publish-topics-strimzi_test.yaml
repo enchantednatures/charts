@@ -1,0 +1,271 @@
+suite: kafka publish topics (strimzi)
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  kafka.cluster.enabled: true
+  kafka.cluster.provider: strimzi
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: keeps source-only ACL output unchanged when kafka.topics is empty
+    set:
+      kafka.cluster.auth.type: scram
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.sasl.enabled: true
+      kafka.topics: {}
+    documentSelector:
+      path: kind
+      value: KafkaUser
+    asserts:
+      - lengthEqual:
+          path: spec.authorization.acls
+          count: 2
+      - equal:
+          path: spec.authorization.acls[0].resource.type
+          value: topic
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: events
+      - equal:
+          path: spec.authorization.acls[0].operations
+          value:
+            - Read
+            - Describe
+      - equal:
+          path: spec.authorization.acls[1].resource.type
+          value: group
+      - equal:
+          path: spec.authorization.acls[1].operations
+          value:
+            - Read
+
+  - it: renders a publish-only topic and grants Write and Describe ACLs
+    set:
+      kafka.cluster.auth.type: scram
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: outgoing-events
+      kafka.topics.outgoing.partitions: 6
+      kafka.topics.outgoing.replicationFactor: 2
+    asserts:
+      - equal:
+          path: metadata.name
+          value: outgoing-events
+        documentSelector:
+          path: kind
+          value: KafkaTopic
+      - equal:
+          path: spec.partitions
+          value: 6
+        documentSelector:
+          path: kind
+          value: KafkaTopic
+      - equal:
+          path: spec.replicas
+          value: 2
+        documentSelector:
+          path: kind
+          value: KafkaTopic
+      - equal:
+          path: metadata.labels["strimzi.io/cluster"]
+          value: test-release-kafka
+        documentSelector:
+          path: kind
+          value: KafkaTopic
+      - lengthEqual:
+          path: spec.authorization.acls
+          count: 1
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[0].resource.type
+          value: topic
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: outgoing-events
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[0].operations
+          value:
+            - Write
+            - Describe
+        documentSelector:
+          path: kind
+          value: KafkaUser
+
+  - it: applies default topic, partitions, and replication clamp from the map key
+    set:
+      kafka.cluster.replicas: 2
+      kafka.cluster.topics.partitions: 4
+      kafka.sources: {}
+      kafka.topics.outgoing: {}
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: outgoing
+      - equal:
+          path: spec.partitions
+          value: 4
+      - equal:
+          path: spec.replicas
+          value: 2
+      - notExists:
+          path: spec.topicName
+
+  - it: sanitizes Strimzi metadata names and keeps the raw topic name
+    set:
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: Outgoing_Events
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: outgoing-events
+      - equal:
+          path: spec.topicName
+          value: Outgoing_Events
+
+  - it: clamps an explicit replicationFactor to the existing maximum
+    set:
+      kafka.cluster.replicas: 3
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: outgoing-events
+      kafka.topics.outgoing.replicationFactor: 5
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+
+  - it: renders no topic CRs but keeps publish ACLs when topics.create is false
+    set:
+      kafka.cluster.auth.type: scram
+      kafka.cluster.topics.create: false
+      kafka.sources: {}
+      kafka.topics.outgoing: {}
+    asserts:
+      - hasDocuments:
+          count: 4
+      - lengthEqual:
+          path: spec.authorization.acls
+          count: 1
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: outgoing
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[0].operations
+          value:
+            - Write
+            - Describe
+        documentSelector:
+          path: kind
+          value: KafkaUser
+
+  - it: deduplicates a shared source and publish topic with unioned ACL operations
+    set:
+      kafka.cluster.auth.type: scram
+      kafka.sources.events.topic: shared-events
+      kafka.sources.events.sink: api
+      kafka.sources.events.dlq.enabled: false
+      kafka.sources.events.net.sasl.enabled: true
+      kafka.topics.shared.topic: shared-events
+      kafka.topics.shared.partitions: 5
+      kafka.topics.shared.replicationFactor: 3
+    asserts:
+      - lengthEqual:
+          path: spec.authorization.acls
+          count: 2
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[0].resource.type
+          value: topic
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: shared-events
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[0].operations
+          value:
+            - Read
+            - Describe
+            - Write
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[1].resource.type
+          value: group
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: spec.authorization.acls[1].operations
+          value:
+            - Read
+        documentSelector:
+          path: kind
+          value: KafkaUser
+      - equal:
+          path: metadata.name
+          value: shared-events
+        documentSelector:
+          path: kind
+          value: KafkaTopic
+      - equal:
+          path: spec.partitions
+          value: 5
+        documentSelector:
+          path: kind
+          value: KafkaTopic
+      - equal:
+          path: spec.replicas
+          value: 3
+        documentSelector:
+          path: kind
+          value: KafkaTopic
+
+  - it: renders a single topic when a notification topic is also published
+    set:
+      kafka.cluster.auth.type: none
+      kafka.sources: {}
+      objectBuckets.uploads.storageClassName: ceph-bucket
+      objectBuckets.uploads.objectStore.name: ceph-objectstore
+      objectBuckets.uploads.objectStore.namespace: rook-ceph
+      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.put.topicName: uploads-events
+      kafka.topics.uploads.topic: uploads-events
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: uploads-events

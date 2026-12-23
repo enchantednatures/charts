@@ -628,13 +628,15 @@ kafka:
       # -- Managed username. Defaults to `<fullname>-kafka-user`.
       username: ""
     topics:
-      # -- Create the source topics on the managed cluster. The chart owns the
+      # -- Create managed topic resources (source, enabled bucket-notification,
+      # and `kafka.topics` publish topics) on the cluster. The chart owns the
       # managed topic lifecycle: enabling provider auto-create (Redpanda
       # `auto_create_topics_enabled` or Strimzi `auto.create.topics.enable`)
       # while this is true fails rendering. Each topic adds a Topic/KafkaTopic
-      # readiness gate to the Helm release.
+      # readiness gate to the Helm release. Set to false to render no topic CRs;
+      # the topics must already exist, while publish-topic ACLs still apply.
       create: true
-      # -- Partition count for created topics.
+      # -- Default partition count for created topics.
       partitions: 3
     strimzi:
       # -- Strimzi Kafka version (empty uses the operator default).
@@ -661,6 +663,46 @@ kafka:
   # reference a key in `services` (validated at render time). See the Kafka
   # Event Sources section for the per-entry schema.
   sources: {}
+
+  # ===========================================================================
+  # Kafka Publish Topics — Map of chart-managed publish topic entries
+  #
+  # Requires `kafka.cluster.enabled: true`. When `kafka.cluster.topics.create`
+  # is true, each entry renders a `KafkaTopic` (Strimzi) or `Topic` (Redpanda)
+  # with the existing replication clamp. When `kafka.cluster.topics.create` is
+  # false, no topic CRs render and the topics must already exist on the cluster.
+  # The managed SCRAM user receives `Write` and `Describe` ACLs on every publish
+  # topic, deduplicated with source and bucket-notification topics (a shared
+  # source + publish topic keeps `Read`, `Describe`, and `Write`).
+  #
+  # Map keys must be DNS-1123 labels. Strimzi topic names use
+  # `ksvc.kafkaTopicName` sanitization; Redpanda topic names must be DNS-1123
+  # subdomains. Collisions with source/notification topics or between entries
+  # fail rendering.
+  #
+  # Per entry:
+  #   topic: optional Kafka topic name, defaults to the map key.
+  #   partitions: optional partition count (>= 1), defaults to
+  #     `kafka.cluster.topics.partitions`.
+  #   replicationFactor: optional replication factor (1-16), defaults to and is
+  #     clamped by the existing `ksvc.kafkaTopicReplicationFactor` rules.
+  # Example:
+  #   kafka:
+  #     cluster:
+  #       enabled: true
+  #     topics:
+  #       outgoing-events:
+  #         topic: outgoing-events
+  #         partitions: 6
+  #         replicationFactor: 2
+  # ===========================================================================
+  # -- Map of Kafka publish topic entries, keyed by a DNS-1123 label. Each
+  # entry renders a topic resource when `kafka.cluster.topics.create` is true
+  # and grants the managed SCRAM user `Write`/`Describe` ACLs. Requires
+  # `kafka.cluster.enabled: true`; with `kafka.cluster.topics.create: false`,
+  # the topics must pre-exist. See the Kafka section of the chart README for
+  # the per-entry schema.
+  topics: {}
 
   # Knative Eventing Kafka Broker (opt-in). When enabled, KafkaSources render
   # a Broker sink instead of a Knative Service sink; they must not set `sink`.

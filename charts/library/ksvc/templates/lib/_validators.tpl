@@ -286,9 +286,19 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
   {{- end -}}
 
-  {{- /* kafka broker, source, and trigger validation */ -}}
+  {{- /* kafka broker, source, publish topic, and trigger validation */ -}}
   {{- $hasBroker := and .Values.kafka .Values.kafka.broker .Values.kafka.broker.enabled -}}
   {{- $cluster := .Values.kafka.cluster | default dict -}}
+  {{- $publishTopics := dict -}}
+  {{- if and .Values.kafka (hasKey .Values.kafka "topics") -}}
+    {{- $publishTopics = .Values.kafka.topics -}}
+    {{- if not (kindIs "map" $publishTopics) -}}
+      {{- fail (printf "kafka.topics must be a map (got %v)" $publishTopics) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if and (gt (len $publishTopics) 0) (not $cluster.enabled) -}}
+    {{- fail "kafka.topics requires kafka.cluster.enabled=true" -}}
+  {{- end -}}
   {{- if $cluster.enabled -}}
     {{- if not (has $cluster.provider (list "strimzi" "redpanda")) -}}
       {{- fail (printf "kafka.cluster.provider must be one of strimzi, redpanda (got %v)" $cluster.provider) -}}
@@ -351,6 +361,90 @@ Call this from the loader to catch misconfigurations early.
           {{- $_ := set $topicNames $sanitized $source.topic -}}
         {{- end -}}
       {{- end -}}
+    {{- end -}}
+    {{- /* Published topics may overlap a source/notification topic (ACLs are
+         unioned and topic CRs deduplicated), but distinct raw topics must not
+         collide on their rendered metadata name (notably Strimzi sanitization). */ -}}
+    {{- $derivedTopics := dict -}}
+    {{- range $key, $source := .Values.kafka.sources -}}
+      {{- if $source.topic -}}
+        {{- $sanitized := $source.topic -}}
+        {{- if ne $cluster.provider "redpanda" -}}
+          {{- $sanitized = include "ksvc.kafkaTopicName" $source.topic -}}
+        {{- end -}}
+        {{- if not (hasKey $derivedTopics $sanitized) -}}
+          {{- $_ := set $derivedTopics $sanitized (dict "raw" $source.topic "path" (printf "kafka.sources.%s.topic" $key)) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $bucketKey, $bucket := .Values.objectBuckets -}}
+      {{- $notifications := $bucket.notifications | default dict -}}
+      {{- if kindIs "map" $notifications -}}
+        {{- range $eventKey, $notification := $notifications -}}
+          {{- if and (kindIs "map" $notification) $notification.enabled -}}
+            {{- $raw := include "ksvc.objectBucketNotificationTopicName" (dict "root" $ "bucketKey" $bucketKey "eventKey" $eventKey) -}}
+            {{- $sanitized := $raw -}}
+            {{- if ne $cluster.provider "redpanda" -}}
+              {{- $sanitized = include "ksvc.kafkaTopicName" $raw -}}
+            {{- end -}}
+            {{- if not (hasKey $derivedTopics $sanitized) -}}
+              {{- $_ := set $derivedTopics $sanitized (dict "raw" $raw "path" (printf "objectBuckets.%s.notifications.%s.topicName" $bucketKey $eventKey)) -}}
+            {{- end -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $publishRawTopics := dict -}}
+    {{- $publishSanitized := dict -}}
+    {{- range $key, $entry := $publishTopics -}}
+      {{- if or (gt (len $key) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $key)) -}}
+        {{- fail (printf "kafka.topics.%s must be a DNS-1123 label" $key) -}}
+      {{- end -}}
+      {{- if not (kindIs "map" $entry) -}}
+        {{- fail (printf "kafka.topics.%s must be a map (got %v)" $key $entry) -}}
+      {{- end -}}
+      {{- if not (kindIs "string" $entry.topic) -}}
+        {{- fail (printf "kafka.topics.%s.topic must be a string (got %v)" $key $entry.topic) -}}
+      {{- end -}}
+      {{- $topic := $entry.topic -}}
+      {{- $sanitized := $topic -}}
+      {{- if eq $cluster.provider "redpanda" -}}
+        {{- if or (gt (len $topic) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $topic)) -}}
+          {{- fail (printf "kafka.topics.%s.topic must be a DNS-1123 subdomain for Redpanda (got %v)" $key $topic) -}}
+        {{- end -}}
+      {{- else -}}
+        {{- $sanitized = include "ksvc.kafkaTopicName" $topic -}}
+        {{- if or (eq $sanitized "") (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $sanitized)) -}}
+          {{- fail (printf "kafka.topics.%s.topic must sanitize to a DNS-1123 subdomain for Strimzi (got %v)" $key $topic) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- include "ksvc.validate.requireInteger" (dict "value" $entry.partitions "path" (printf "kafka.topics.%s.partitions" $key)) -}}
+      {{- $partitions := int $entry.partitions -}}
+      {{- if lt $partitions 1 -}}
+        {{- fail (printf "kafka.topics.%s.partitions must be >= 1 (got %d)" $key $partitions) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.requireInteger" (dict "value" $entry.replicationFactor "path" (printf "kafka.topics.%s.replicationFactor" $key)) -}}
+      {{- $replicationFactor := int $entry.replicationFactor -}}
+      {{- if or (lt $replicationFactor 1) (gt $replicationFactor 16) -}}
+        {{- fail (printf "kafka.topics.%s.replicationFactor must be >= 1 and <= 16 (got %d)" $key $replicationFactor) -}}
+      {{- end -}}
+      {{- if hasKey $publishRawTopics $topic -}}
+        {{- fail (printf "kafka.topics.%s resolves to Kafka topic %s, which is already declared by kafka.topics.%s" $key $topic (index $publishRawTopics $topic)) -}}
+      {{- end -}}
+      {{- if hasKey $publishSanitized $sanitized -}}
+        {{- $existing := index $publishSanitized $sanitized -}}
+        {{- if ne (index $existing "raw") $topic -}}
+          {{- fail (printf "kafka.topics.%s.topic sanitizes to '%s', which collides with kafka.topics.%s topic '%s'" $key $sanitized (index $existing "key") (index $existing "raw")) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if hasKey $derivedTopics $sanitized -}}
+        {{- $existing := index $derivedTopics $sanitized -}}
+        {{- if ne (index $existing "raw") $topic -}}
+          {{- fail (printf "kafka.topics.%s.topic sanitizes to '%s', which collides with %s '%s'" $key $sanitized (index $existing "path") (index $existing "raw")) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $_ := set $publishRawTopics $topic $key -}}
+      {{- $_ := set $publishSanitized $sanitized (dict "key" $key "raw" $topic) -}}
     {{- end -}}
   {{- end -}}
   {{- if $hasBroker -}}

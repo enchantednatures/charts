@@ -1,0 +1,137 @@
+suite: kafka publish topics validation tests
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: fails when kafka.topics is non-empty and the managed cluster is disabled
+    set:
+      kafka.cluster.enabled: false
+      kafka.topics.outgoing: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics requires kafka.cluster.enabled=true"
+
+  - it: fails on a kafka.topics map key that is not a DNS-1123 label
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.Bad_Key: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.Bad_Key must be a DNS-1123 label"
+
+  - it: fails when partitions is zero
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.partitions: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.partitions must be >= 1 (got 0)"
+
+  - it: fails when partitions is fractional
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.partitions: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.partitions must be an integer (got 1.5)"
+
+  - it: fails when replicationFactor is zero
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.replicationFactor: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor must be >= 1 and <= 16 (got 0)"
+
+  - it: fails when replicationFactor is fractional
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.replicationFactor: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor must be an integer (got 1.5)"
+
+  - it: fails when replicationFactor is above the supported maximum
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.replicationFactor: 17
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor must be >= 1 and <= 16 (got 17)"
+
+  - it: rejects an invalid Redpanda publish topic name
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: Bad_Topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got Bad_Topic)"
+
+  - it: rejects a Strimzi publish topic whose sanitized name is invalid
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: "Bad Topic"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got Bad Topic)"
+
+  - it: rejects two kafka.topics entries resolving to the same topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.a.topic: shared-events
+      kafka.topics.b.topic: shared-events
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.b resolves to Kafka topic shared-events, which is already declared by kafka.topics.a"
+
+  - it: rejects a Strimzi publish topic collision with a source topic sanitized name
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.sources.events.topic: My_Topic
+      kafka.sources.events.sink: api
+      kafka.topics.outgoing.topic: my-topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic sanitizes to 'my-topic', which collides with kafka.sources.events.topic 'My_Topic'"
+
+  - it: rejects a Strimzi publish topic collision with an enabled notification topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.auth.type: none
+      kafka.sources: {}
+      objectBuckets.uploads.storageClassName: ceph-bucket
+      objectBuckets.uploads.objectStore.name: ceph-objectstore
+      objectBuckets.uploads.objectStore.namespace: rook-ceph
+      objectBuckets.uploads.notifications.put.enabled: true
+      kafka.topics.outgoing.topic: Test-release-uploads-put
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic sanitizes to 'test-release-uploads-put', which collides with objectBuckets.uploads.notifications.put.topicName 'test-release-uploads-put'"
+
+  - it: rejects two Strimzi publish entries whose names sanitize to the same topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.a.topic: foo_bar
+      kafka.topics.b.topic: foo-bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.b.topic sanitizes to 'foo-bar', which collides with kafka.topics.a topic 'foo_bar'"
+
+  - it: rejects a Redpanda publish topic collision declared by two entries
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.a.topic: shared-events
+      kafka.topics.b.topic: shared-events
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.b resolves to Kafka topic shared-events, which is already declared by kafka.topics.a"
