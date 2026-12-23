@@ -63,6 +63,10 @@ requirements before running OpenCode. The templates ask the agent to run:
 
 - Review jobs use `GITHUB_TOKEN` with read-only contents; they can comment but
   cannot push. Write jobs use `OPENCODE_GITHUB_TOKEN`.
+- Commits made by write jobs (manual dispatch or `/oc` comments) use the
+  requester's GitHub identity: their public profile email when set, otherwise
+  their GitHub noreply address. `OPENCODE_GIT_NAME` and `OPENCODE_GIT_EMAIL`
+  override both when set explicitly.
 - The AI opens draft PRs. Branch protection on `main` is the hard guard.
 - `OPENCODE_API_KEY` is available to the agent process; keep write triggers
   maintainer-only and use a scoped PAT.

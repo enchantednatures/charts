@@ -5,6 +5,7 @@ description: Install OpenCode and the GitHub CLI, then run a command template or
 #
 #   OPENCODE_API_KEY       provider key (required)
 #   GH_TOKEN               GitHub token used by git/gh (required)
+#   OPENCODE_REQUESTER     GitHub login whose identity commits use (optional)
 #   OPENCODE_TEMPLATE      .opencode/commands/<name>.md to expand
 #   OPENCODE_TARGET        argument passed to the template
 #   OPENCODE_PROMPT        free-form prompt (overrides the template)
@@ -58,8 +59,38 @@ runs:
         set -euo pipefail
         : "${GH_TOKEN:?GH_TOKEN is not set}"
 
-        git config --global user.name "${OPENCODE_GIT_NAME:-opencode}"
-        git config --global user.email "${OPENCODE_GIT_EMAIL:-opencode@users.noreply.github.com}"
+        git_name="${OPENCODE_GIT_NAME:-}"
+        git_email="${OPENCODE_GIT_EMAIL:-}"
+        requester="${OPENCODE_REQUESTER:-}"
+
+        if [ -n "$requester" ] && { [ -z "$git_name" ] || [ -z "$git_email" ]; }; then
+          login=""
+          name=""
+          email=""
+          id=""
+          if info="$(gh api "users/${requester}" \
+            --jq '[.login, (.name // ""), (.email // ""), ((.id // "") | tostring)] | join("\u001f")' \
+            2>/dev/null)"; then
+            IFS=$'\x1f' read -r login name email id <<<"$info"
+          fi
+          login="${login:-$requester}"
+          if [ -z "$git_name" ]; then
+            git_name="${name:-$login}"
+          fi
+          if [ -z "$git_email" ]; then
+            if [ -z "$email" ]; then
+              if [ -n "$id" ]; then
+                email="${id}+${login}@users.noreply.github.com"
+              else
+                email="${login}@users.noreply.github.com"
+              fi
+            fi
+            git_email="$email"
+          fi
+        fi
+
+        git config --global user.name "${git_name:-opencode}"
+        git config --global user.email "${git_email:-opencode@users.noreply.github.com}"
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         gh auth setup-git
 
