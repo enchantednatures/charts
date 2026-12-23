@@ -145,12 +145,20 @@ services:
       type: Knative
       # -- Replica count (Deployment mode only).
       replicas: 1
+      # Deployment rollout strategy (Deployment mode only).
       strategy:
+        # -- Deployment strategy type: `RollingUpdate` or `Recreate`. Use
+        # `Recreate` for single-replica workloads that cannot run two pods at
+        # once (for example ReadWriteOnce volumes). `Recreate` terminates all
+        # old pods before starting new ones, so it causes downtime.
+        type: RollingUpdate
         # -- Maximum unavailable pods during a rolling update (integer or
-        # percent string).
+        # percent string). Applies only to `type: RollingUpdate`; when
+        # `type: Recreate`, leave this at its default (`0`).
         maxUnavailable: 0
         # -- Maximum surge pods during a rolling update (integer or percent
-        # string).
+        # string). Applies only to `type: RollingUpdate`; when `type: Recreate`,
+        # leave this at its default (`1`).
         maxSurge: 1
       # -- Seconds the kubelet allows the pod to terminate (Deployment mode
       # only).
@@ -309,6 +317,12 @@ services:
     # PodDisruptionBudget for Deployment-mode services (requires
     # `workload.type: Deployment`). Exactly one of `minAvailable` /
     # `maxUnavailable` must be non-zero (integer or percent string).
+    #
+    # A PDB only governs voluntary disruptions such as node drains and cluster
+    # upgrades. A single-replica Deployment cannot provide availability through
+    # a PDB: `minAvailable: 1` (or `maxUnavailable: 0`) can block node drains
+    # indefinitely. Leave `enabled: false` for singletons unless that behavior
+    # is intentional; the chart does not silently disable an enabled PDB.
     podDisruptionBudget:
       # -- Render a PodDisruptionBudget for this service.
       enabled: false

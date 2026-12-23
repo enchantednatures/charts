@@ -83,6 +83,11 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "'Job' is not one of ['Knative', 'Deployment']",
     ),
     (
+        "invalid workload strategy type",
+        mutate(["services", "api", "workload", "strategy", "type"], "Rolling"),
+        "'Rolling' is not one of ['RollingUpdate', 'Recreate']",
+    ),
+    (
         "invalid image pull policy",
         mutate(["services", "api", "image", "pullPolicy"], "Sometimes"),
         "'Sometimes' is not one of ['Always', 'IfNotPresent', 'Never']",
@@ -338,6 +343,10 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
     (
         "object bucket key of exactly 53 characters",
         mutate(["objectBuckets", "a" * 53], {"storageClassName": "ceph-bucket"}),
+    ),
+    (
+        "Recreate Deployment strategy",
+        mutate(["services", "api", "workload", "strategy", "type"], "Recreate"),
     ),
     (
         "kafka source without topic (defaults to events)",

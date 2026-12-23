@@ -228,7 +228,7 @@ services:
       port: 80
 ```
 
-Every service entry with `workload.type: Deployment` renders a Deployment and a core Service, plus a `policy/v1` PodDisruptionBudget when `services.<key>.podDisruptionBudget.enabled` is `true`. All keys are listed in the generated values table above. Knative remains the default; existing entries render exactly as before.
+Every service entry with `workload.type: Deployment` renders a Deployment and a core Service, plus a `policy/v1` PodDisruptionBudget when `services.<key>.podDisruptionBudget.enabled` is `true`. Deployments roll out with `workload.strategy.type: RollingUpdate` by default; set `Recreate` for workloads that must not run old and new pods at the same time. All keys are listed in the generated values table above. Knative remains the default; existing entries render exactly as before.
 
 ### Metadata mapping
 
@@ -267,13 +267,18 @@ services:
         cloud.google.com/backend-config: '{"default": "gateway-idle"}'
 ```
 
-### Rolling update strategy
+### Deployment rollout strategy
 
-`workload.strategy.maxUnavailable` and `workload.strategy.maxSurge` accept either an integer or a percentage string, matching the Kubernetes `Deployment` API. The chart intentionally does **not** compare `maxUnavailable` against `workload.replicas`: a value greater than the replica count is valid (Kubernetes simply takes every pod down at once), and percent strings have no fixed integer value to compare. The only availability constraint the chart validates is the `minAvailable`/`maxUnavailable` mutual exclusion on a PodDisruptionBudget (set one of them to `0`).
+`workload.strategy.type` selects the Deployment strategy and defaults to `RollingUpdate`.
+
+*   `RollingUpdate` renders `strategy.type: RollingUpdate` with `rollingUpdate.maxUnavailable` and `rollingUpdate.maxSurge`. Those fields accept either an integer or a percentage string, matching the Kubernetes `Deployment` API. The chart intentionally does **not** compare `maxUnavailable` against `workload.replicas`: a value greater than the replica count is valid (Kubernetes simply takes every pod down at once), and percent strings have no fixed integer value to compare. The only availability constraint the chart validates is the `minAvailable`/`maxUnavailable` mutual exclusion on a PodDisruptionBudget (set one of them to `0`).
+*   `Recreate` renders `strategy: { type: Recreate }` with no `rollingUpdate` block. Kubernetes terminates all old pods before creating new ones, so expect downtime; this fits single-replica workloads that cannot run two pods at once, such as `ReadWriteOnce` volumes. `maxUnavailable` and `maxSurge` apply only to `RollingUpdate`. Combining `type: Recreate` with non-default values (`maxUnavailable != 0` or `maxSurge != 1`) fails rendering instead of silently ignoring them.
 
 ### PodDisruptionBudget semantics
 
 A PodDisruptionBudget governs **voluntary** evictions only, which means node drains and cluster upgrades. It does not govern rolling updates (those follow `workload.strategy`), and it does not stop a node failure or a crash from taking pods down.
+
+A PDB cannot provide availability for a single replica. With `workload.replicas: 1`, `minAvailable: 1` (or `maxUnavailable: 0`) can block node drains and cluster upgrades indefinitely because evicting the only pod would violate the budget. Keep `podDisruptionBudget.enabled: false` for single-replica workloads unless blocking drains is intentional. The chart keeps `podDisruptionBudget.enabled` as the explicit opt-in/opt-out and never silently disables a user-enabled PDB; existing single-replica PDB configurations remain valid and documented here as a caveat.
 
 ### Limitations
 

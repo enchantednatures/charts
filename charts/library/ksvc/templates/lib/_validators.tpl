@@ -59,6 +59,12 @@ Call this from the loader to catch misconfigurations early.
     {{- if not (has $svc.workload.type (list "Knative" "Deployment")) -}}
       {{- fail (printf "services.%s.workload.type must be one of Knative|Deployment (got %v)" $key $svc.workload.type) -}}
     {{- end -}}
+    {{- if not (has $svc.workload.strategy.type (list "RollingUpdate" "Recreate")) -}}
+      {{- fail (printf "services.%s.workload.strategy.type must be one of RollingUpdate|Recreate (got %v)" $key $svc.workload.strategy.type) -}}
+    {{- end -}}
+    {{- if and (eq $svc.workload.strategy.type "Recreate") (or (ne (toString $svc.workload.strategy.maxUnavailable) "0") (ne (toString $svc.workload.strategy.maxSurge) "1")) -}}
+      {{- fail (printf "services.%s.workload.strategy: type Recreate cannot be combined with non-default maxUnavailable/maxSurge — those fields apply only to RollingUpdate; remove them (defaults are maxUnavailable: 0, maxSurge: 1) or set type: RollingUpdate" $key) -}}
+    {{- end -}}
     {{- include "ksvc.validate.requireInteger" (dict "value" $svc.workload.replicas "path" (printf "services.%s.workload.replicas" $key)) -}}
     {{- $replicas := int $svc.workload.replicas -}}
     {{- if lt $replicas 1 -}}

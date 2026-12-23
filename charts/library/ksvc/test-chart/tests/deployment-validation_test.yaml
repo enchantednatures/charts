@@ -64,6 +64,32 @@ tests:
       - failedTemplate:
           errorMessage: "services.api.workload.replicas must be >= 1 (got 0)"
 
+  - it: should fail on an invalid workload strategy type
+    set:
+      services.api.workload.type: Deployment
+      services.api.workload.strategy.type: Rolling
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.workload.strategy.type must be one of RollingUpdate|Recreate (got Rolling)"
+
+  - it: should fail when Recreate uses a non-default maxUnavailable
+    set:
+      services.api.workload.type: Deployment
+      services.api.workload.strategy.type: Recreate
+      services.api.workload.strategy.maxUnavailable: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.workload.strategy: type Recreate cannot be combined with non-default maxUnavailable/maxSurge — those fields apply only to RollingUpdate; remove them (defaults are maxUnavailable: 0, maxSurge: 1) or set type: RollingUpdate"
+
+  - it: should fail when Recreate uses a non-default maxSurge
+    set:
+      services.api.workload.type: Deployment
+      services.api.workload.strategy.type: Recreate
+      services.api.workload.strategy.maxSurge: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.workload.strategy: type Recreate cannot be combined with non-default maxUnavailable/maxSurge — those fields apply only to RollingUpdate; remove them (defaults are maxUnavailable: 0, maxSurge: 1) or set type: RollingUpdate"
+
   # ---------- PDB constraints ----------
   - it: should fail when the PDB sets both minAvailable and maxUnavailable
     set:

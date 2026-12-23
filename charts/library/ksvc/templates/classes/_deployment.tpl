@@ -26,11 +26,16 @@ metadata:
   {{- end }}
 spec:
   replicas: {{ $svc.workload.replicas }}
+  {{- if eq $svc.workload.strategy.type "Recreate" }}
+  strategy:
+    type: Recreate
+  {{- else }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: {{ $svc.workload.strategy.maxUnavailable }}
       maxSurge: {{ $svc.workload.strategy.maxSurge }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "ksvc.serviceSelectorLabels" (dict "root" .root "key" .key "svc" $svc) | nindent 6 }}

@@ -15,6 +15,20 @@ tests:
       - hasDocuments:
           count: 2
 
+  - it: should not render a PDB for a singleton when disabled
+    set:
+      services.api.workload.replicas: 1
+      services.api.podDisruptionBudget.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: Deployment
+        documentIndex: 0
+      - isKind:
+          of: Service
+        documentIndex: 1
+
   - it: should render a policy/v1 PodDisruptionBudget when enabled
     set:
       services.api.podDisruptionBudget.enabled: true

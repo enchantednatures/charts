@@ -1,0 +1,73 @@
+suite: deployment strategy tests
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  services.api.image.tag: "v1.0.0"
+  services.api.workload.type: Deployment
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  # Render order: doc 0 = Deployment, doc 1 = core Service, doc 2 = PodDisruptionBudget (when enabled).
+  - it: should render the default RollingUpdate strategy unchanged
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.strategy.type
+          value: RollingUpdate
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+      - equal:
+          path: spec.strategy.rollingUpdate.maxSurge
+          value: 1
+
+  - it: should render Recreate without a rollingUpdate block
+    set:
+      services.api.workload.strategy.type: Recreate
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - notExists:
+          path: spec.strategy.rollingUpdate
+
+  - it: should keep multi-replica RollingUpdate and PDB unchanged
+    set:
+      services.api.workload.replicas: 3
+      services.api.workload.strategy.type: RollingUpdate
+      services.api.workload.strategy.maxUnavailable: 0
+      services.api.workload.strategy.maxSurge: 1
+      services.api.podDisruptionBudget.enabled: true
+      services.api.podDisruptionBudget.minAvailable: 2
+    asserts:
+      - hasDocuments:
+          count: 3
+      - isKind:
+          of: Deployment
+        documentIndex: 0
+      - equal:
+          path: spec.replicas
+          value: 3
+        documentIndex: 0
+      - equal:
+          path: spec.strategy.type
+          value: RollingUpdate
+        documentIndex: 0
+      - equal:
+          path: spec.strategy.rollingUpdate.maxUnavailable
+          value: 0
+        documentIndex: 0
+      - equal:
+          path: spec.strategy.rollingUpdate.maxSurge
+          value: 1
+        documentIndex: 0
+      - isKind:
+          of: PodDisruptionBudget
+        documentIndex: 2
+      - equal:
+          path: spec.minAvailable
+          value: 2
+        documentIndex: 2
