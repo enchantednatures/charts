@@ -10,6 +10,17 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.1.0] - 2026-12-23
+
+### Added
+
+- `services.<key>.serviceAccountName` references an existing Kubernetes
+  ServiceAccount for the service's pods. It is rendered as
+  `spec.template.spec.serviceAccountName` on both Knative Services and
+  Deployment workloads when non-empty; the default (`""`) uses the namespace's
+  default ServiceAccount and leaves rendered output unchanged. The chart does
+  not create ServiceAccounts or RBAC.
+
 ## [2.0.0] - 2026-11-22
 
 ### Added

@@ -365,6 +365,7 @@ sections following the table.
 | services.api.service.sessionAffinity | string | `"None"` | Session affinity: `None` or `ClientIP`. |
 | services.api.service.sessionAffinityConfig.clientIP.timeoutSeconds | int | `10800` | ClientIP affinity timeout in seconds (rendered only when `sessionAffinity` is `ClientIP`). |
 | services.api.service.type | string | `"ClusterIP"` | Service type: `ClusterIP`, `NodePort`, or `LoadBalancer`. |
+| services.api.serviceAccountName | string | `""` | Name of an existing Kubernetes ServiceAccount used by the workload pods (Knative Service or Deployment). Empty uses the namespace default ServiceAccount. The chart only references an existing ServiceAccount; it does not create ServiceAccounts or RBAC. |
 | services.api.volumeMounts | list | `[]` | Additional volume mounts for the container. |
 | services.api.volumes | list | `[]` | Additional pod volumes. |
 | services.api.workload.preStopSleepSeconds | int | `0` | Extra sleep before SIGTERM, via a preStop hook, so endpoint removal can propagate (Deployment mode only). Requires `/bin/sh` and `sleep` in the image; must be lower than `terminationGracePeriodSeconds`. |
@@ -435,6 +436,23 @@ services:
 ```
 
 Every service entry with `workload.type: Deployment` renders a Deployment and a core Service, plus a `policy/v1` PodDisruptionBudget when `services.<key>.podDisruptionBudget.enabled` is `true`. All keys are listed in the generated values table above. Knative remains the default; existing entries render exactly as before.
+
+### Service account
+
+Set `services.<key>.serviceAccountName` to run the pods under an existing Kubernetes ServiceAccount. The same value works for Knative Services and Deployment workloads and renders `spec.template.spec.serviceAccountName` only when non-empty. Leaving it empty uses the namespace's default ServiceAccount and keeps the rendered output unchanged.
+
+```yaml
+services:
+  gateway:
+    image:
+      repository: ghcr.io/my-org/websocket-gateway
+      tag: v1.0.0
+    serviceAccountName: websocket-gateway
+    workload:
+      type: Deployment
+```
+
+The chart only references an existing ServiceAccount; it does not create ServiceAccounts or RBAC (Roles, RoleBindings, ClusterRoles, or service-account tokens). Create the ServiceAccount and any permissions separately, for example in GitOps alongside the release. A non-empty value must be a valid Kubernetes ServiceAccount name (a DNS-1123 subdomain of at most 253 characters, using lowercase letters, digits, hyphens, and dots, with no empty components); invalid names fail rendering.
 
 ### Metadata mapping
 

@@ -327,6 +327,21 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         ),
         "Additional properties are not allowed",
     ),
+    (
+        "service account name with invalid characters",
+        mutate(["services", "api", "serviceAccountName"], "Bad_Name"),
+        "does not match",
+    ),
+    (
+        "service account name with an empty component",
+        mutate(["services", "api", "serviceAccountName"], "team..api"),
+        "does not match",
+    ),
+    (
+        "service account name longer than 253 characters",
+        mutate(["services", "api", "serviceAccountName"], "a" * 254),
+        "is too long",
+    ),
 ]
 
 # (description, values) pairs that must validate.
@@ -365,6 +380,10 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
                 },
             },
         ),
+    ),
+    (
+        "dotted service account name",
+        mutate(["services", "api", "serviceAccountName"], "team.my-service-account"),
     ),
 ]
 
