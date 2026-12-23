@@ -89,7 +89,7 @@ requires Kubernetes >= 1.32; the Strimzi e2e job pins a Kind 1.32 node image.
 
 ### Compatibility matrix
 
-This matrix targets the `ksvc` **2.0.0** line and the `ksvc-app` wrapper. Both
+This matrix targets the `ksvc` **2.1.0** line and the `ksvc-app` wrapper. Both
 charts expose the same values surface; `ksvc-app` pins a matching published
 `ksvc` release.
 
@@ -209,7 +209,7 @@ Consumers reference a published chart by OCI repository and version:
 ```yaml
 dependencies:
   - name: ksvc
-    version: 2.0.0
+    version: 2.1.0
     repository: oci://ghcr.io/enchantednatures/charts
 ```
 

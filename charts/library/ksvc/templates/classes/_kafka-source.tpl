@@ -28,6 +28,17 @@ metadata:
   labels:
     {{- include "ksvc.labels" .root | nindent 4 }}
     app.kubernetes.io/component: event-source
+  {{- $annotations := dict -}}
+  {{- if and .root.Values.global .root.Values.global.annotations -}}
+    {{- $annotations = deepCopy .root.Values.global.annotations -}}
+  {{- end -}}
+  {{- if $source.annotations -}}
+    {{- $annotations = mustMergeOverwrite $annotations $source.annotations -}}
+  {{- end -}}
+  {{- with $annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   consumerGroup: {{ default (include "ksvc.kafkaConsumerGroup" .) $source.consumerGroup }}
   consumers: {{ $source.consumers }}

@@ -552,6 +552,8 @@ postgres:
 #
 # Each key becomes a name suffix: <release-name>-<key>-kafka-source
 # The "sink" field must reference a key in the services map.
+# Per-entry "annotations" (default {}) are added to the KafkaSource metadata and
+# merged over global.annotations (per-source keys win).
 # Example:
 #   kafka:
 #     sources:
@@ -561,6 +563,16 @@ postgres:
 #       commands:
 #         topic: my-commands
 #         sink: worker
+#
+# KEDA autoscaling example (requires Knative Eventing KEDA autoscaler):
+#   kafka:
+#     sources:
+#       events:
+#         topic: my-events
+#         sink: api
+#         annotations:
+#           autoscaling.eventing.knative.dev/min-scale: "1"
+#           autoscaling.eventing.knative.dev/max-scale: "10"
 #
 # TLS/SASL is configured per source under `net`. TLS-only uses mTLS and
 # requires a client certificate and key; SASL_SSL needs the CA plus credentials.

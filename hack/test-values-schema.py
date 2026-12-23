@@ -169,6 +169,14 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "is less than the minimum of 1",
     ),
     (
+        "kafka source annotations must be an object",
+        mutate(
+            ["kafka", "sources", "events"],
+            {"topic": "events", "annotations": ["invalid"]},
+        ),
+        "is not of type 'object'",
+    ),
+    (
         "unknown kafka source net field",
         mutate(
             ["kafka", "sources", "events"],
@@ -342,6 +350,19 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
     (
         "kafka source without topic (defaults to events)",
         mutate(["kafka", "sources", "events"], {"sink": "api"}),
+    ),
+    (
+        "kafka source with annotations",
+        mutate(
+            ["kafka", "sources", "events"],
+            {
+                "sink": "api",
+                "annotations": {
+                    "autoscaling.eventing.knative.dev/min-scale": "1",
+                    "autoscaling.eventing.knative.dev/max-scale": "10",
+                },
+            },
+        ),
     ),
     (
         "object bucket application binding",

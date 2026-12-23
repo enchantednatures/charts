@@ -1544,6 +1544,10 @@
           "type": "string",
           "description": "Must reference a key in the services map"
         },
+        "annotations": {
+          "type": "object",
+          "description": "Annotations added to the KafkaSource, merged over global.annotations."
+        },
         "net": {
           "type": "object",
           "additionalProperties": false,

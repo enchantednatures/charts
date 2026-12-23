@@ -129,6 +129,51 @@ tests:
               fieldRef:
                 fieldPath: metadata.namespace
 
+  - it: should not render annotations when none are set
+    documentIndex: 1
+    asserts:
+      - isNull:
+          path: metadata.annotations
+
+  - it: should render global annotations on the KafkaSource
+    set:
+      global.annotations.team: platform
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.annotations.team
+          value: platform
+
+  - it: should render per-source annotations on the KafkaSource
+    set:
+      kafka.sources.events.annotations:
+        autoscaling.eventing.knative.dev/min-scale: "1"
+        autoscaling.eventing.knative.dev/max-scale: "10"
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.annotations["autoscaling.eventing.knative.dev/min-scale"]
+          value: "1"
+      - equal:
+          path: metadata.annotations["autoscaling.eventing.knative.dev/max-scale"]
+          value: "10"
+
+  - it: should merge per-source annotations over global annotations
+    set:
+      global.annotations:
+        team: platform
+        owner: ops
+      kafka.sources.events.annotations:
+        team: events
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.annotations.team
+          value: events
+      - equal:
+          path: metadata.annotations.owner
+          value: ops
+
   - it: should honor a custom DLQ port and env
     set:
       kafka.sources.events.dlq.port: 9090

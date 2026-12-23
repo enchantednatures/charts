@@ -84,7 +84,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
     ```yaml
     dependencies:
       - name: ksvc
-        version: 1.3.0
+        version: 2.1.0
         repository: oci://ghcr.io/enchantednatures/charts
     ```
 
@@ -501,6 +501,7 @@ Each key in `kafka.sources:` defines a KafkaSource. The `sink` field must refere
 | `kafka.sources.<key>.bootstrapServers` | List of bootstrap servers (overrides `kafka.bootstrapServers`) | `[kafka.kafka.svc.cluster.local:9092]` |
 | `kafka.sources.<key>.consumers` | Concurrent consumers per replica | `3` |
 | `kafka.sources.<key>.initialOffset` | `latest` or `earliest` | `latest` |
+| `kafka.sources.<key>.annotations` | Annotations added to the KafkaSource, merged over `global.annotations` | `{}` |
 | `kafka.sources.<key>.delivery.retry` | Delivery retry count | `5` |
 | `kafka.sources.<key>.delivery.backoffPolicy` | `linear` or `exponential` | `exponential` |
 | `kafka.sources.<key>.delivery.backoffDelay` | Backoff delay (ISO 8601) | `PT1S` |
@@ -523,6 +524,19 @@ Each key in `kafka.sources:` defines a KafkaSource. The `sink` field must refere
 | `kafka.sources.<key>.net.sasl.passwordKey` | Password key within the Secret | `password` |
 
 `kafka.sources.<key>.topic` is optional. When it is omitted the loader defaults the source to the `events` topic, so a minimal source only needs `sink` (or `kafka.broker.enabled: true`). An explicit `topic` always wins.
+
+`kafka.sources.<key>.annotations` are applied to the rendered `KafkaSource` metadata and merged over `global.annotations` (per-source keys win). For example, Knative Eventing's KEDA autoscaler is configured with source annotations (requires KEDA and the `controller-autoscaler-keda: enabled` entry in the `config-kafka-features` ConfigMap):
+
+```yaml
+kafka:
+  sources:
+    events:
+      topic: my-events
+      sink: api
+      annotations:
+        autoscaling.eventing.knative.dev/min-scale: "1"
+        autoscaling.eventing.knative.dev/max-scale: "10"
+```
 
 `kafka.bootstrapServers` sets the default list for every `KafkaSource` and the Broker. A per-source `bootstrapServers` list, or `kafka.broker.config.bootstrapServers`, overrides it. Managed clusters ignore both and derive the bootstrap endpoint from the cluster (see below).
 
