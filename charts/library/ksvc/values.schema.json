@@ -232,6 +232,79 @@
             }
           }
         },
+        "schemaRegistry": {
+          "type": "object",
+          "description": "External/existing schema registry connection (phase 1). Disabled by default.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "endpoint": {
+              "type": "string"
+            },
+            "compatibility": {
+              "type": "string",
+              "enum": [
+                "BACKWARD",
+                "BACKWARD_TRANSITIVE",
+                "FORWARD",
+                "FORWARD_TRANSITIVE",
+                "FULL",
+                "FULL_TRANSITIVE",
+                "NONE"
+              ]
+            },
+            "auth": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "existingSecret": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "tokenKey": {
+                  "type": "string"
+                }
+              }
+            },
+            "tls": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "caCertSecret": {
+                  "type": "string"
+                },
+                "caCertKey": {
+                  "type": "string"
+                },
+                "certSecret": {
+                  "type": "string"
+                },
+                "certKey": {
+                  "type": "string"
+                },
+                "keySecret": {
+                  "type": "string"
+                },
+                "keyKey": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
         "sources": {
           "type": "object",
           "description": "Map of KafkaSource entries. Each key becomes: <release-name>-<key>-kafka-source",

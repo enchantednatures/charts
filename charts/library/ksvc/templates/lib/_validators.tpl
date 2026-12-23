@@ -367,6 +367,67 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
   {{- end -}}
 
+  {{- /* kafka schema registry validation (external/existing registry) */ -}}
+  {{- $schemaRegistry := .Values.kafka.schemaRegistry | default dict -}}
+  {{- if $schemaRegistry.enabled -}}
+    {{- $compatibilities := list "BACKWARD" "BACKWARD_TRANSITIVE" "FORWARD" "FORWARD_TRANSITIVE" "FULL" "FULL_TRANSITIVE" "NONE" -}}
+    {{- $compatibility := $schemaRegistry.compatibility | default "" | toString -}}
+    {{- if not (has $compatibility $compatibilities) -}}
+      {{- fail (printf "kafka.schemaRegistry.compatibility must be one of BACKWARD, BACKWARD_TRANSITIVE, FORWARD, FORWARD_TRANSITIVE, FULL, FULL_TRANSITIVE, NONE (got %v)" $schemaRegistry.compatibility) -}}
+    {{- end -}}
+    {{- $endpoint := $schemaRegistry.endpoint | default "" | toString | trim -}}
+    {{- if not $endpoint -}}
+      {{- fail "kafka.schemaRegistry.endpoint is required when kafka.schemaRegistry.enabled=true — provide an http(s) URL for the existing schema registry" -}}
+    {{- end -}}
+    {{- if not (regexMatch "(?i)^https?://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?([/?#][^ \t]*)?$" $endpoint) -}}
+      {{- fail (printf "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got %v)" $schemaRegistry.endpoint) -}}
+    {{- end -}}
+    {{- $srAuth := $schemaRegistry.auth | default dict -}}
+    {{- if $srAuth.enabled -}}
+      {{- $authSecretName := $srAuth.existingSecret.name | default "" | toString -}}
+      {{- if not $authSecretName -}}
+        {{- fail "kafka.schemaRegistry.auth.existingSecret.name is required when kafka.schemaRegistry.auth.enabled=true — reference an existing Secret (inline credentials are not supported)" -}}
+      {{- end -}}
+      {{- include "ksvc.validate.secretName" (dict "value" $authSecretName "path" "kafka.schemaRegistry.auth.existingSecret.name") -}}
+      {{- $tokenKey := $srAuth.tokenKey | default "" | toString -}}
+      {{- if not $tokenKey -}}
+        {{- fail "kafka.schemaRegistry.auth.tokenKey is required and must be non-empty when kafka.schemaRegistry.auth.enabled=true" -}}
+      {{- end -}}
+      {{- include "ksvc.validate.secretKey" (dict "value" $tokenKey "path" "kafka.schemaRegistry.auth.tokenKey") -}}
+    {{- end -}}
+    {{- $srTls := $schemaRegistry.tls | default dict -}}
+    {{- if $srTls.enabled -}}
+      {{- $caCertSecret := $srTls.caCertSecret | default "" | toString -}}
+      {{- $certSecret := $srTls.certSecret | default "" | toString -}}
+      {{- $keySecret := $srTls.keySecret | default "" | toString -}}
+      {{- if and $certSecret (not $keySecret) -}}
+        {{- fail "kafka.schemaRegistry.tls.certSecret and kafka.schemaRegistry.tls.keySecret must be provided together as a client certificate/key pair" -}}
+      {{- end -}}
+      {{- if and $keySecret (not $certSecret) -}}
+        {{- fail "kafka.schemaRegistry.tls.certSecret and kafka.schemaRegistry.tls.keySecret must be provided together as a client certificate/key pair" -}}
+      {{- end -}}
+      {{- if $caCertSecret -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $caCertSecret "path" "kafka.schemaRegistry.tls.caCertSecret") -}}
+        {{- if not ($srTls.caCertKey | default "" | toString) -}}
+          {{- fail "kafka.schemaRegistry.tls.caCertKey is required when kafka.schemaRegistry.tls.caCertSecret is set" -}}
+        {{- end -}}
+      {{- end -}}
+      {{- include "ksvc.validate.secretKey" (dict "value" ($srTls.caCertKey | default "" | toString) "path" "kafka.schemaRegistry.tls.caCertKey") -}}
+      {{- if and $certSecret $keySecret -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $certSecret "path" "kafka.schemaRegistry.tls.certSecret") -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $keySecret "path" "kafka.schemaRegistry.tls.keySecret") -}}
+        {{- if not ($srTls.certKey | default "" | toString) -}}
+          {{- fail "kafka.schemaRegistry.tls.certKey is required when kafka.schemaRegistry.tls.certSecret is set" -}}
+        {{- end -}}
+        {{- if not ($srTls.keyKey | default "" | toString) -}}
+          {{- fail "kafka.schemaRegistry.tls.keyKey is required when kafka.schemaRegistry.tls.keySecret is set" -}}
+        {{- end -}}
+      {{- end -}}
+      {{- include "ksvc.validate.secretKey" (dict "value" ($srTls.certKey | default "" | toString) "path" "kafka.schemaRegistry.tls.certKey") -}}
+      {{- include "ksvc.validate.secretKey" (dict "value" ($srTls.keyKey | default "" | toString) "path" "kafka.schemaRegistry.tls.keyKey") -}}
+    {{- end -}}
+  {{- end -}}
+
   {{- /* kafka source sink validation */ -}}
   {{- if and .Values.kafka .Values.kafka.sources -}}
     {{- range $key, $source := .Values.kafka.sources -}}
@@ -579,6 +640,27 @@ Call this from the loader to catch misconfigurations early.
       {{- fail "dragonfly.snapshot.bucketRef requires an endpointURL on the referenced bucket" -}}
     {{- end -}}
   {{- end -}}
+{{- end }}
+
+{{/*
+ksvc.validate.secretName — Validate a referenced Kubernetes Secret name
+(DNS-1123 subdomain, at most 253 characters).
+*/}}
+{{- define "ksvc.validate.secretName" -}}
+{{- $v := .value | default "" | toString -}}
+{{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $v)) -}}
+  {{- fail (printf "%s must be a valid Kubernetes Secret name (DNS-1123 subdomain, max 253 characters) (got %v)" .path .value) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.validate.secretKey — Validate a referenced Kubernetes Secret data key.
+*/}}
+{{- define "ksvc.validate.secretKey" -}}
+{{- $v := .value | default "" | toString -}}
+{{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[-._a-zA-Z0-9]+$" $v)) -}}
+  {{- fail (printf "%s must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got %v)" .path .value) -}}
+{{- end -}}
 {{- end }}
 
 {{/*

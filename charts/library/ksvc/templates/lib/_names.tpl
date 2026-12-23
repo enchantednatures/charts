@@ -177,6 +177,10 @@ notification exists. Used to decide whether to render Kafka topic resources.
 {{- printf "%s-kafka-broker-config" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" }}
 {{- end }}
 
+{{- define "ksvc.kafkaSchemaRegistryConfigName" -}}
+{{- printf "%s-schema-registry-connection" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" }}
+{{- end }}
+
 {{- define "ksvc.kafkaTriggerName" -}}
 {{- printf "%s-%s-trigger" (include "ksvc.fullname" .root) .key | trunc 63 | trimSuffix "-" | replace "_" "-" }}
 {{- end }}

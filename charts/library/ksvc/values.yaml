@@ -656,6 +656,50 @@ kafka:
         # -- Superuser Secret for managed Redpanda SCRAM.
         secretRef: ""
 
+  # External/existing schema registry integration (phase 1, Experimental,
+  # opt-in). When enabled, the chart renders
+  # `<fullname>-schema-registry-connection` with non-secret connection metadata
+  # and references to existing Secrets. Managed registry deployments and
+  # service-level binding are documented follow-ups.
+  schemaRegistry:
+    # -- Enable the schema registry connection ConfigMap.
+    enabled: false
+    # -- Schema registry base URL (`http://` or `https://` with a host);
+    # required when enabled.
+    endpoint: ""
+    # -- Schema compatibility mode (Confluent-compatible): `BACKWARD`,
+    # `BACKWARD_TRANSITIVE`, `FORWARD`, `FORWARD_TRANSITIVE`, `FULL`,
+    # `FULL_TRANSITIVE`, or `NONE`.
+    compatibility: BACKWARD
+    # Bearer-token authentication by reference to an existing Secret. Inline
+    # credentials are not accepted or rendered.
+    auth:
+      # -- Emit auth Secret reference metadata in the connection ConfigMap.
+      enabled: false
+      existingSecret:
+        # -- Existing Secret name containing the bearer token; required when
+        # `auth.enabled` is true.
+        name: ""
+      # -- Key in `auth.existingSecret.name` containing the bearer token.
+      tokenKey: token
+    # TLS references to existing Secrets, following `kafka.sources.*.net.tls`
+    # naming.
+    tls:
+      # -- Emit TLS Secret reference metadata in the connection ConfigMap.
+      enabled: false
+      # -- Existing Secret name containing the CA certificate bundle.
+      caCertSecret: ""
+      # -- Key in `tls.caCertSecret` containing the CA certificate bundle.
+      caCertKey: ca.crt
+      # -- Existing Secret name containing the client certificate (mTLS).
+      certSecret: ""
+      # -- Key in `tls.certSecret` containing the client certificate.
+      certKey: tls.crt
+      # -- Existing Secret name containing the client private key (mTLS).
+      keySecret: ""
+      # -- Key in `tls.keySecret` containing the client private key.
+      keyKey: tls.key
+
   # -- Map of KafkaSource entries, keyed by source name. Each key renders a
   # KafkaSource named `<release>-<key>-kafka-source`; every entry's `sink` must
   # reference a key in `services` (validated at render time). See the Kafka
