@@ -72,6 +72,36 @@ tests:
       - failedTemplate:
           errorMessage: "services.api.workload.strategy.type must be one of RollingUpdate|Recreate (got Rolling)"
 
+  - it: should fail when workload is not a map
+    set:
+      services.api.workload: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.workload must be a map (got not-a-map)"
+
+  - it: should fail when workload.strategy is not a map
+    set:
+      services.api.workload.strategy: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.workload.strategy must be a map (got not-a-map)"
+
+  - it: should fail when workload.strategy.type is not a string
+    set:
+      services.api.workload.type: Deployment
+      services.api.workload.strategy.type: 123
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.workload.strategy.type must be a string (got 123)"
+
+  - it: should fail when Recreate is used on a Knative workload
+    set:
+      services.api.workload.type: Knative
+      services.api.workload.strategy.type: Recreate
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.workload.strategy.type: Recreate requires workload.type: Deployment (got Knative)"
+
   - it: should fail when Recreate uses a non-default maxUnavailable
     set:
       services.api.workload.type: Deployment

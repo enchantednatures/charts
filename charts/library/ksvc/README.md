@@ -371,7 +371,7 @@ sections following the table.
 | services.api.workload.replicas | int | `1` | Replica count (Deployment mode only). |
 | services.api.workload.strategy.maxSurge | int | `1` | Maximum surge pods during a rolling update (integer or percent string). Applies only to `type: RollingUpdate`; when `type: Recreate`, leave this at its default (`1`). |
 | services.api.workload.strategy.maxUnavailable | int | `0` | Maximum unavailable pods during a rolling update (integer or percent string). Applies only to `type: RollingUpdate`; when `type: Recreate`, leave this at its default (`0`). |
-| services.api.workload.strategy.type | string | `"RollingUpdate"` | Deployment strategy type: `RollingUpdate` or `Recreate`. Use `Recreate` for single-replica workloads that cannot run two pods at once (for example ReadWriteOnce volumes). `Recreate` terminates all old pods before starting new ones, so it causes downtime. |
+| services.api.workload.strategy.type | string | `"RollingUpdate"` | Deployment strategy type: `RollingUpdate` or `Recreate` (Deployment mode only; `Recreate` requires `workload.type: Deployment` and fails rendering on Knative workloads). Use `Recreate` for single-replica workloads that cannot run two pods at once (for example ReadWriteOnce volumes). `Recreate` terminates all old pods before starting new ones, so it causes downtime. |
 | services.api.workload.terminationGracePeriodSeconds | int | `300` | Seconds the kubelet allows the pod to terminate (Deployment mode only). |
 | services.api.workload.type | string | `"Knative"` | Workload kind: `Knative` or `Deployment`. |
 
@@ -479,7 +479,7 @@ services:
 `workload.strategy.type` selects the Deployment strategy and defaults to `RollingUpdate`.
 
 *   `RollingUpdate` renders `strategy.type: RollingUpdate` with `rollingUpdate.maxUnavailable` and `rollingUpdate.maxSurge`. Those fields accept either an integer or a percentage string, matching the Kubernetes `Deployment` API. The chart intentionally does **not** compare `maxUnavailable` against `workload.replicas`: a value greater than the replica count is valid (Kubernetes simply takes every pod down at once), and percent strings have no fixed integer value to compare. The only availability constraint the chart validates is the `minAvailable`/`maxUnavailable` mutual exclusion on a PodDisruptionBudget (set one of them to `0`).
-*   `Recreate` renders `strategy: { type: Recreate }` with no `rollingUpdate` block. Kubernetes terminates all old pods before creating new ones, so expect downtime; this fits single-replica workloads that cannot run two pods at once, such as `ReadWriteOnce` volumes. `maxUnavailable` and `maxSurge` apply only to `RollingUpdate`. Combining `type: Recreate` with non-default values (`maxUnavailable != 0` or `maxSurge != 1`) fails rendering instead of silently ignoring them.
+*   `Recreate` renders `strategy: { type: Recreate }` with no `rollingUpdate` block. Kubernetes terminates all old pods before creating new ones, so expect downtime; this fits single-replica workloads that cannot run two pods at once, such as `ReadWriteOnce` volumes. `maxUnavailable` and `maxSurge` apply only to `RollingUpdate`. Combining `type: Recreate` with non-default values (`maxUnavailable != 0` or `maxSurge != 1`) fails rendering instead of silently ignoring them. `Recreate` is Deployment-only; setting it on a Knative workload fails rendering.
 
 ### PodDisruptionBudget semantics
 

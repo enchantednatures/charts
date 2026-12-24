@@ -34,6 +34,36 @@ tests:
       - notExists:
           path: spec.strategy.rollingUpdate
 
+  - it: should accept Recreate with explicit default maxUnavailable and maxSurge
+    set:
+      services.api.workload.strategy.type: Recreate
+      services.api.workload.strategy.maxUnavailable: 0
+      services.api.workload.strategy.maxSurge: 1
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - notExists:
+          path: spec.strategy.rollingUpdate
+
+  - it: should render the default RollingUpdate strategy on a Knative workload unchanged
+    set:
+      services.api.workload.type: Knative
+      services.api.workload.strategy.type: RollingUpdate
+    documentIndex: 0
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: apiVersion
+          value: serving.knative.dev/v1
+      - equal:
+          path: metadata.name
+          value: test-release-api
+      - notExists:
+          path: spec.strategy
+
   - it: should keep multi-replica RollingUpdate and PDB unchanged
     set:
       services.api.workload.replicas: 3

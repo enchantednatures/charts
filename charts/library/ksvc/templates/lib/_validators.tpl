@@ -56,11 +56,25 @@ Call this from the loader to catch misconfigurations early.
       {{- fail (printf "services.%s.scaling.timeoutSeconds must be >= 1 (got %d)" $key $timeoutSeconds) -}}
     {{- end -}}
     {{/* workload validation (Knative default, or standard Deployment work-alike) */}}
+    {{/* workload must be a map; a nil/non-map cannot render and must fail cleanly */}}
+    {{- if not (kindIs "map" $svc.workload) -}}
+      {{- fail (printf "services.%s.workload must be a map (got %v)" $key $svc.workload) -}}
+    {{- end -}}
     {{- if not (has $svc.workload.type (list "Knative" "Deployment")) -}}
       {{- fail (printf "services.%s.workload.type must be one of Knative|Deployment (got %v)" $key $svc.workload.type) -}}
     {{- end -}}
+    {{/* strategy must be a map with a string type; consumer wrappers bypass values.schema.json */}}
+    {{- if not (kindIs "map" $svc.workload.strategy) -}}
+      {{- fail (printf "services.%s.workload.strategy must be a map (got %v)" $key $svc.workload.strategy) -}}
+    {{- end -}}
+    {{- if not (kindIs "string" $svc.workload.strategy.type) -}}
+      {{- fail (printf "services.%s.workload.strategy.type must be a string (got %v)" $key $svc.workload.strategy.type) -}}
+    {{- end -}}
     {{- if not (has $svc.workload.strategy.type (list "RollingUpdate" "Recreate")) -}}
       {{- fail (printf "services.%s.workload.strategy.type must be one of RollingUpdate|Recreate (got %v)" $key $svc.workload.strategy.type) -}}
+    {{- end -}}
+    {{- if and (eq $svc.workload.strategy.type "Recreate") (ne $svc.workload.type "Deployment") -}}
+      {{- fail (printf "services.%s.workload.strategy.type: Recreate requires workload.type: Deployment (got %v)" $key $svc.workload.type) -}}
     {{- end -}}
     {{- if and (eq $svc.workload.strategy.type "Recreate") (or (ne (toString $svc.workload.strategy.maxUnavailable) "0") (ne (toString $svc.workload.strategy.maxSurge) "1")) -}}
       {{- fail (printf "services.%s.workload.strategy: type Recreate cannot be combined with non-default maxUnavailable/maxSurge — those fields apply only to RollingUpdate; remove them (defaults are maxUnavailable: 0, maxSurge: 1) or set type: RollingUpdate" $key) -}}

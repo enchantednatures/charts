@@ -30,7 +30,7 @@ annotations:
   artifacthub.io/license: MIT
   artifacthub.io/changes: |
     - kind: added
-      description: services.<key>.workload.strategy.type supports RollingUpdate (default) and Recreate, with validation for Recreate rolling-update fields and documented single-replica PDB semantics
+      description: services.<key>.workload.strategy.type supports RollingUpdate (default) and Recreate (Deployment only; rejected on Knative), with render-time validation for malformed strategy values, Recreate rolling-update fields, and documented single-replica PDB semantics
     - kind: changed
       description: reject provider auto-create on managed Kafka clusters while chart-managed topics are enabled
     - kind: added
