@@ -593,3 +593,83 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate resolves to "uploads/x", which must be a DNS-1123 label (lowercase letters, digits, and hyphens, starting and ending alphanumeric)'
+
+  - it: should preserve explicit source partitions when a notification shares the topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.sources.events.topic: test-release-uploads-put
+      kafka.sources.events.sink: api
+      kafka.sources.events.dlq.enabled: false
+      kafka.sources.events.partitions: 5
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-uploads-put
+      - equal:
+          path: spec.partitions
+          value: 5
+
+  - it: should fail when a source and notification sharing a topic declare conflicting partitions
+    set:
+      kafka.cluster.enabled: true
+      kafka.sources.events.topic: test-release-uploads-put
+      kafka.sources.events.sink: api
+      kafka.sources.events.dlq.enabled: false
+      kafka.sources.events.partitions: 5
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.partitions: 4
+    asserts:
+      - failedTemplate:
+          errorMessage: "conflicting partitions for Kafka topic test-release-uploads-put: kafka.sources.events.partitions=5 and objectBuckets.uploads.notifications.events.put.partitions=4; set the same explicit partitions on every entry that shares a topic"
+
+  - it: should fail when notification partitions is below one
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.partitions: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.partitions must be >= 1 (got 0)"
+
+  - it: should fail when notification partitions is fractional
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.partitions: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.partitions must be an integer (got 1.5)"
+
+  - it: should fail when notification consumers is below one
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.consumers: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.consumers must be >= 1 (got 0)"
+
+  - it: should fail when notification consumers is fractional
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.consumers: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.consumers must be an integer (got 1.5)"

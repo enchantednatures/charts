@@ -588,11 +588,17 @@ postgres:
 #
 # Each key becomes a name suffix: <release-name>-<key>-kafka-source
 # The "sink" field must reference a key in the services map.
+# `partitions` sets the partition count for the managed topic when
+# kafka.cluster.enabled and topics.create are true. It defaults to
+# kafka.cluster.topics.partitions; an explicit value is preserved when sources
+# or bucket notifications share the topic, and conflicting explicit values
+# fail rendering.
 # Example:
 #   kafka:
 #     sources:
 #       events:
 #         topic: my-events
+#         partitions: 6
 #         sink: api
 #       commands:
 #         topic: my-commands
@@ -663,7 +669,9 @@ kafka:
       # enabled, the chart creates a self-signed Issuer, a CA Certificate, and
       # a CA Issuer, then asks the provider to issue broker certificates from
       # that CA. Requires cert-manager and (for Strimzi) a Strimzi version
-      # that supports clusterCa.type=cert-manager.
+      # that supports clusterCa.type=cert-manager. With clientAuth enabled,
+      # Strimzi also configures clientsCa.type=cert-manager from the same CA
+      # Secret and Issuer.
       certManager:
         # -- Generate the managed Kafka TLS chain with cert-manager (opt-in).
         enabled: false
@@ -682,7 +690,8 @@ kafka:
         caIssuerName: ""
         # -- Also issue a client certificate for mTLS (KafkaSource and app).
         # Requires kafka.cluster.tls.enabled=true and certManager.enabled=true;
-        # not supported with Strimzi SCRAM authentication.
+        # not supported with Strimzi SCRAM authentication. For Strimzi, the
+        # chart also wires clientsCa to the same cert-manager CA.
         clientAuth: false
     auth:
       # -- Managed authentication type (`none` or `scram`). With `scram`, the
@@ -700,7 +709,9 @@ kafka:
       # topics and ACLs must already exist (or provider auto-create must be
       # allowed).
       create: true
-      # -- Partition count for created topics.
+      # -- Default partition count for created topics; used when
+      # kafka.sources.<key>.partitions or a notification's partitions are not
+      # set.
       partitions: 3
     strimzi:
       # -- Strimzi Kafka version (empty uses the operator default).
@@ -724,8 +735,10 @@ kafka:
 
   # -- Map of KafkaSource entries, keyed by source name. Each key renders a
   # KafkaSource named `<release>-<key>-kafka-source`; every entry's `sink` must
-  # reference a key in `services` (validated at render time). See the Kafka
-  # Event Sources section for the per-entry schema.
+  # reference a key in `services` (validated at render time). Per-entry fields
+  # include `topic`, `partitions` (default kafka.cluster.topics.partitions),
+  # `consumers`, `consumerGroup`, `initialOffset`, `delivery`, `dlq`, and
+  # `net`. See the Kafka Event Sources section for the full schema.
   sources: {}
 
   # Knative Eventing Kafka Broker (opt-in). When enabled, KafkaSources render

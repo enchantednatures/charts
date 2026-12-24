@@ -70,6 +70,9 @@
   )
 -}}
 {{- $_ := set $spec "clusterCa" $clusterCa -}}
+{{- if $cm.clientAuth -}}
+{{- $_ := set $spec "clientsCa" (deepCopy $clusterCa) -}}
+{{- end -}}
 {{- end -}}
 {{- $extraSpec := $cluster.strimzi.extraSpec | default dict -}}
 {{- $spec = mustMergeOverwrite (deepCopy $spec) $extraSpec -}}

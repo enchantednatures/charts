@@ -29,6 +29,11 @@ OCI artifact, so a patch or prerelease does not need its own entry here. The
 - cert-manager-backed TLS for managed Kafka clusters, with a generated CA
   chain, plus per-event notification queues with independent partitions,
   prefix/suffix filters, topic-name templates, and sink services.
+- `kafka.sources.<key>.partitions` overrides the default
+  `kafka.cluster.topics.partitions` for chart-created managed topics; shared
+  topics preserve an explicit partition count and reject conflicting explicit
+  values. Strimzi client-auth mTLS configures `spec.clientsCa` from the same
+  cert-manager CA as `spec.clusterCa`.
 
 ### Changed
 

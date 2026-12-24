@@ -225,9 +225,15 @@ Call this from the loader to catch misconfigurations early.
             {{- if eq $sinkSvc.workload.type "Deployment" -}}
               {{- fail (printf "objectBuckets.%s.notifications.events.%s.sink references '%s' which uses workload.type: Deployment — a plain Kubernetes Service is not a Knative-addressable sink" $key $eventKey $notification.sink) -}}
             {{- end -}}
-            {{- $partitions := int ($notification.partitions | default 0) -}}
-            {{- if lt $partitions 1 -}}
-              {{- fail (printf "objectBuckets.%s.notifications.events.%s.partitions must be >= 1 (got %d)" $key $eventKey $partitions) -}}
+            {{- if hasKey $notification "partitions" -}}
+              {{- include "ksvc.validate.requireInteger" (dict "value" $notification.partitions "path" (printf "objectBuckets.%s.notifications.events.%s.partitions" $key $eventKey)) -}}
+              {{- if lt (int $notification.partitions) 1 -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.partitions must be >= 1 (got %d)" $key $eventKey (int $notification.partitions)) -}}
+              {{- end -}}
+            {{- end -}}
+            {{- include "ksvc.validate.requireInteger" (dict "value" $notification.consumers "path" (printf "objectBuckets.%s.notifications.events.%s.consumers" $key $eventKey)) -}}
+            {{- if lt (int $notification.consumers) 1 -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.consumers must be >= 1 (got %d)" $key $eventKey (int $notification.consumers)) -}}
             {{- end -}}
             {{- if $notification.topicName -}}
               {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $notification.topicName) -}}
@@ -455,6 +461,12 @@ Call this from the loader to catch misconfigurations early.
   {{- /* kafka source sink validation */ -}}
   {{- if and .Values.kafka .Values.kafka.sources -}}
     {{- range $key, $source := .Values.kafka.sources -}}
+      {{- if hasKey $source "partitions" -}}
+        {{- include "ksvc.validate.requireInteger" (dict "value" $source.partitions "path" (printf "kafka.sources.%s.partitions" $key)) -}}
+        {{- if lt (int $source.partitions) 1 -}}
+          {{- fail (printf "kafka.sources.%s.partitions must be >= 1 (got %d)" $key (int $source.partitions)) -}}
+        {{- end -}}
+      {{- end -}}
       {{- $sourceHasBroker := and $hasBroker (not $source.bypassBroker) -}}
       {{- if $sourceHasBroker -}}
         {{- if $source.sink -}}

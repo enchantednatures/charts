@@ -496,7 +496,6 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   {{- $defaultEnabled := dict "put" true "delete" true "post" false "copy" false "multipart" false "delete-marker" false -}}
   {{- $notificationDefaults := dict
     "enabled" false
-    "partitions" 0
     "prefix" ""
     "suffix" ""
     "sink" ""
@@ -558,9 +557,6 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
       {{- end -}}
       {{- $merged := mustMergeOverwrite (deepCopy $notificationDefaults) $eventRaw -}}
       {{- $_ := set $merged "enabled" $eventEnabled -}}
-      {{- if not $merged.partitions -}}
-        {{- $_ := set $merged "partitions" (int $cluster.topics.partitions) -}}
-      {{- end -}}
       {{- if not $merged.sink -}}
         {{- $_ := set $merged "sink" ($raw.sink | default "") -}}
       {{- end -}}
@@ -651,7 +647,10 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
           -}}
           {{- if and $cluster.tls.certManager.enabled $cluster.tls.certManager.clientAuth -}}
             {{- $clientSecret := include "ksvc.kafkaClientTLSSecretName" $ -}}
-            {{- $_ := set $netTLS "certSecret" $clientSecret "certKey" "tls.crt" "keySecret" $clientSecret "keyKey" "tls.key" -}}
+            {{- $_ := set $netTLS "certSecret" $clientSecret -}}
+            {{- $_ := set $netTLS "certKey" "tls.crt" -}}
+            {{- $_ := set $netTLS "keySecret" $clientSecret -}}
+            {{- $_ := set $netTLS "keyKey" "tls.key" -}}
           {{- end -}}
           {{- $_ := set $net "tls" $netTLS -}}
         {{- end -}}
@@ -659,7 +658,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
         {{- $source := dict
           "topic" $topicName
           "consumerGroup" $consumerGroup
-          "consumers" (int ($event.consumers | default 1))
+          "consumers" $event.consumers
           "initialOffset" "latest"
           "sink" $event.sink
           "bypassBroker" true
@@ -702,7 +701,10 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
       {{- end -}}
       {{- if and $tls.enabled $cluster.tls.certManager.enabled $cluster.tls.certManager.clientAuth (not $tls.certSecret) -}}
         {{- $clientSecret := include "ksvc.kafkaClientTLSSecretName" $ -}}
-        {{- $_ := set $tls "certSecret" $clientSecret "certKey" "tls.crt" "keySecret" $clientSecret "keyKey" "tls.key" -}}
+        {{- $_ := set $tls "certSecret" $clientSecret -}}
+        {{- $_ := set $tls "certKey" "tls.crt" -}}
+        {{- $_ := set $tls "keySecret" $clientSecret -}}
+        {{- $_ := set $tls "keyKey" "tls.key" -}}
       {{- end -}}
       {{- if and $sasl.enabled (eq $cluster.auth.type "scram") (not $sasl.userSecret) -}}
         {{- $_ := set $sasl "userSecret" (include "ksvc.kafkaSourceSaslTypeSecretName" (dict "root" $ "key" $key)) -}}

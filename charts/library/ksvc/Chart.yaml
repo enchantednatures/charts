@@ -40,6 +40,10 @@ annotations:
     - kind: added
       description: cert-manager-backed TLS for chart-managed Kafka clusters (Strimzi and Redpanda), including a generated CA chain
     - kind: added
+      description: kafka.sources.<key>.partitions overrides managed topic partitions and shared topics preserve explicit values
+    - kind: fixed
+      description: Strimzi clientAuth mTLS configures clientsCa from the chart-managed cert-manager CA
+    - kind: added
       description: Per-event bucket-notification queues with independent partitions, prefix/suffix filters, topic name templates, and sink services
     - kind: added
       description: Authenticated Kafka bucket notifications for managed Strimzi and Redpanda, including SCRAM credential wiring, Write/Describe topic ACLs, and optional TLS (Experimental)
