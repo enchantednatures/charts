@@ -409,7 +409,7 @@ Call this from the loader to catch misconfigurations early.
       {{- $topic := $entry.topic -}}
       {{- $sanitized := $topic -}}
       {{- if eq $cluster.provider "redpanda" -}}
-        {{- if or (gt (len $topic) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $topic)) -}}
+        {{- if not (include "ksvc.validate.dns1123Subdomain" $topic) -}}
           {{- fail (printf "kafka.topics.%s.topic must be a DNS-1123 subdomain for Redpanda (got %v)" $key $topic) -}}
         {{- end -}}
       {{- else -}}
@@ -673,6 +673,25 @@ Call this from the loader to catch misconfigurations early.
       {{- fail "dragonfly.snapshot.bucketRef requires an endpointURL on the referenced bucket" -}}
     {{- end -}}
   {{- end -}}
+{{- end }}
+
+{{/*
+ksvc.validate.dns1123Subdomain — Return "true" when the value is a DNS-1123
+subdomain: dot-separated labels, each 1-63 lowercase alphanumeric characters
+with hyphens allowed only internally, and a total length of at most 253.
+Returns empty otherwise.
+*/}}
+{{- define "ksvc.validate.dns1123Subdomain" -}}
+{{- $value := . -}}
+{{- $valid := and (kindIs "string" $value) (gt (len $value) 0) (le (len $value) 253) -}}
+{{- if $valid -}}
+  {{- range $label := splitList "." $value -}}
+    {{- if not (and (gt (len $label) 0) (le (len $label) 63) (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $label)) -}}
+      {{- $valid = false -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if $valid -}}true{{- end -}}
 {{- end }}
 
 {{/*

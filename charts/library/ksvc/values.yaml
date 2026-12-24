@@ -677,11 +677,14 @@ kafka:
   #
   # Map keys must be DNS-1123 labels. Strimzi topic names use
   # `ksvc.kafkaTopicName` sanitization; Redpanda topic names must be DNS-1123
-  # subdomains. Collisions with source/notification topics or between entries
-  # fail rendering.
+  # subdomains (dot-separated labels, each 1-63 lowercase alphanumeric/hyphen
+  # characters with hyphens only internally, total <= 253 characters).
+  # Collisions with source/notification topics or between entries fail
+  # rendering.
   #
   # Per entry:
-  #   topic: optional Kafka topic name, defaults to the map key.
+  #   topic: optional Kafka topic name, defaults to the map key when omitted
+  #     or explicitly empty.
   #   partitions: optional partition count (>= 1), defaults to
   #     `kafka.cluster.topics.partitions`.
   #   replicationFactor: optional replication factor (1-16), defaults to and is
@@ -697,8 +700,9 @@ kafka:
   #         replicationFactor: 2
   # ===========================================================================
   # -- Map of Kafka publish topic entries, keyed by a DNS-1123 label. Each
-  # entry renders a topic resource when `kafka.cluster.topics.create` is true
-  # and grants the managed SCRAM user `Write`/`Describe` ACLs. Requires
+  # entry's `topic` defaults to the map key when omitted or explicitly empty,
+  # and renders a topic resource when `kafka.cluster.topics.create` is true
+  # while granting the managed SCRAM user `Write`/`Describe` ACLs. Requires
   # `kafka.cluster.enabled: true`; with `kafka.cluster.topics.create: false`,
   # the topics must pre-exist. See the Kafka section of the chart README for
   # the per-entry schema.

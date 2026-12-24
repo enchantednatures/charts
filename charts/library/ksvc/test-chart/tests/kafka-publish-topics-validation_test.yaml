@@ -72,6 +72,85 @@ tests:
       - failedTemplate:
           errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got Bad_Topic)"
 
+  - it: rejects a Redpanda publish topic with an empty component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: bad..topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got bad..topic)"
+
+  - it: rejects a Redpanda publish topic with a leading dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: .bad-topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got .bad-topic)"
+
+  - it: rejects a Redpanda publish topic with a trailing dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: bad-topic.
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got bad-topic.)"
+
+  - it: rejects a Redpanda publish topic with a leading hyphen in a component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: foo.-bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got foo.-bar)"
+
+  - it: rejects a Redpanda publish topic with a trailing hyphen in a component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: foo-.bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got foo-.bar)"
+
+  - it: rejects a Redpanda publish topic with a label longer than 63 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
+
+  - it: rejects a Redpanda publish topic longer than 253 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd)"
+
+  - it: rejects a non-string kafka.topics topic value
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.topic: 42
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a string (got 42)"
+
+  - it: rejects a non-map kafka.topics entry
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing: invalid-entry
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing must be a map (got invalid-entry)"
+
   - it: rejects a Strimzi publish topic whose sanitized name is invalid
     set:
       kafka.cluster.enabled: true

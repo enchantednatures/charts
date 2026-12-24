@@ -258,6 +258,11 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "is not of type 'string'",
     ),
     (
+        "kafka publish topic entry must be an object",
+        mutate(["kafka", "topics", "outgoing"], "invalid-entry"),
+        "is not of type 'object'",
+    ),
+    (
         "unknown redpanda cluster field",
         mutate(["kafka", "cluster", "redpanda", "unexpected"], True),
         "Additional properties are not allowed",
@@ -379,6 +384,10 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
             ["kafka", "topics", "outgoing"],
             {"topic": "outgoing-events", "partitions": 6, "replicationFactor": 2},
         ),
+    ),
+    (
+        "kafka publish topic entry with explicit empty topic",
+        mutate(["kafka", "topics", "outgoing"], {"topic": ""}),
     ),
     (
         "object bucket application binding",

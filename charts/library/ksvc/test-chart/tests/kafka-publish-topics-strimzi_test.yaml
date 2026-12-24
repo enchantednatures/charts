@@ -123,6 +123,25 @@ tests:
       - notExists:
           path: spec.topicName
 
+  - it: defaults an explicitly empty topic to the map key
+    set:
+      kafka.cluster.auth.type: scram
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: ""
+    asserts:
+      - equal:
+          path: metadata.name
+          value: outgoing
+        documentSelector:
+          path: kind
+          value: KafkaTopic
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: outgoing
+        documentSelector:
+          path: kind
+          value: KafkaUser
+
   - it: sanitizes Strimzi metadata names and keeps the raw topic name
     set:
       kafka.sources: {}

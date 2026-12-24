@@ -124,6 +124,38 @@ tests:
           path: spec.replicationFactor
           value: 1
 
+  - it: defaults an explicitly empty topic to the map key
+    set:
+      kafka.cluster.auth.type: scram
+      kafka.cluster.redpanda.sasl.secretRef: redpanda-superusers
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: ""
+    asserts:
+      - equal:
+          path: metadata.name
+          value: outgoing
+        documentSelector:
+          path: kind
+          value: Topic
+      - equal:
+          path: spec.authorization.acls[0].resource.name
+          value: outgoing
+        documentSelector:
+          path: kind
+          value: User
+
+  - it: accepts a dotted DNS-1123 subdomain publish topic
+    set:
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: events.orders-v1.2026
+    documentSelector:
+      path: kind
+      value: Topic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: events.orders-v1.2026
+
   - it: clamps an explicit replicationFactor for a small Redpanda cluster
     set:
       kafka.cluster.replicas: 2
