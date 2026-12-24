@@ -808,7 +808,7 @@ Probes default to the upstream Gravitino health endpoints `GET /api/health/live`
 *   **External metadata stores only:** neither the Gravitino metastore nor the Iceberg JDBC catalog is provisioned by the chart. No database/role creation or CNPG integration is included.
 *   **No service binding yet:** the connection ConfigMap is published for future consumers; binding services to it is tracked in issue #168 and is not part of this first cut.
 *   **Bucket credential lifecycle:** the `objectBuckets` claim Secret must exist before the Gravitino pod starts; pods remain in `CreateContainerConfigError` until the provisioner finishes creating it.
-*   **Storage drivers:** the chart passes the image's `jdbc-drivers` and `iceberg-bundles` directories on the classpath; custom drivers/bundles require an extended image.
+*   **Storage drivers:** the chart passes the image's absolute `/opt/gravitino/jdbc-drivers`, `/opt/gravitino/iceberg-bundles`, `/opt/gravitino/iceberg-rest-server/libs`, and `/opt/gravitino/iceberg-rest-server/conf` directories on the classpath; custom drivers/bundles require an extended image.
 
 ## Migration from v0.1.x
 

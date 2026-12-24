@@ -37,7 +37,7 @@ data:
     gravitino.catalog.cache.evictionIntervalMs = 3600000
     gravitino.authorization.enable = false
     gravitino.auxService.names = iceberg-rest
-    gravitino.iceberg-rest.classpath = iceberg-rest-server/libs, iceberg-rest-server/conf, iceberg-bundles, jdbc-drivers
+    gravitino.iceberg-rest.classpath = /opt/gravitino/iceberg-rest-server/libs, /opt/gravitino/iceberg-rest-server/conf, /opt/gravitino/iceberg-bundles, /opt/gravitino/jdbc-drivers
     gravitino.iceberg-rest.host = 0.0.0.0
     gravitino.iceberg-rest.httpPort = {{ $g.iceberg.port }}
     gravitino.iceberg-rest.catalog-backend = jdbc

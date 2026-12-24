@@ -307,6 +307,36 @@ tests:
                 name: gravitino-iceberg
                 key: password
 
+  - it: rewrites config from /tmp/gravitino then runs from /opt/gravitino
+    documentIndex: 2
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: '(?s)cd /tmp/gravitino\n\s*python3 /opt/gravitino/docker/rewrite_gravitino_server_config\.py\n.*?cd /opt/gravitino\n\s*exec /opt/gravitino/bin/gravitino\.sh run'
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_CONF_DIR
+            value: /tmp/gravitino/conf
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_LOG_DIR
+            value: /tmp/gravitino/logs
+
+  - it: uses absolute Iceberg REST classpath directories in the Deployment and ConfigMap
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_CLASSPATH
+            value: "/opt/gravitino/iceberg-rest-server/libs, /opt/gravitino/iceberg-rest-server/conf, /opt/gravitino/iceberg-bundles, /opt/gravitino/jdbc-drivers"
+        documentIndex: 2
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: '(?m)^gravitino\.iceberg-rest\.classpath = /opt/gravitino/iceberg-rest-server/libs, /opt/gravitino/iceberg-rest-server/conf, /opt/gravitino/iceberg-bundles, /opt/gravitino/jdbc-drivers$'
+        documentIndex: 4
+
   - it: derives S3 warehouse endpoint, region, bucket, and claim Secret refs
     documentIndex: 2
     asserts:

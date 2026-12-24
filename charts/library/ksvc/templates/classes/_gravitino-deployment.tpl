@@ -50,9 +50,12 @@ spec:
               cp /etc/gravitino/gravitino.conf /tmp/gravitino/conf/gravitino.conf
               cp /opt/gravitino/conf/log4j2.properties /tmp/gravitino/conf/log4j2.properties
               cp /opt/gravitino/conf/gravitino-env.sh /tmp/gravitino/conf/gravitino-env.sh
+              # The rewrite script uses relative conf/gravitino.conf paths.
               cd /tmp/gravitino
               python3 /opt/gravitino/docker/rewrite_gravitino_server_config.py
               export GRAVITINO_CONF_DIR=/tmp/gravitino/conf
+              # Resolve relative classpath entries (e.g. Iceberg REST) from GRAVITINO_HOME.
+              cd /opt/gravitino
               exec /opt/gravitino/bin/gravitino.sh run
           ports:
             - name: http
@@ -91,7 +94,7 @@ spec:
             - name: GRAVITINO_AUX_SERVICE_NAMES
               value: iceberg-rest
             - name: GRAVITINO_ICEBERG_REST_CLASSPATH
-              value: "iceberg-rest-server/libs, iceberg-rest-server/conf, iceberg-bundles, jdbc-drivers"
+              value: "/opt/gravitino/iceberg-rest-server/libs, /opt/gravitino/iceberg-rest-server/conf, /opt/gravitino/iceberg-bundles, /opt/gravitino/jdbc-drivers"
             - name: GRAVITINO_ICEBERG_REST_HOST
               value: "0.0.0.0"
             - name: GRAVITINO_ICEBERG_REST_HTTP_PORT
