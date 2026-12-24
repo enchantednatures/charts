@@ -367,9 +367,22 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
   {{- end -}}
 
-  {{- /* kafka source sink validation */ -}}
+  {{- /* kafka source sink and annotations validation */ -}}
   {{- if and .Values.kafka .Values.kafka.sources -}}
     {{- range $key, $source := .Values.kafka.sources -}}
+      {{- /* annotations render directly into metadata.annotations, so require a string-to-string map */ -}}
+      {{- $annotations := $source.annotations -}}
+      {{- if not (kindIs "map" $annotations) -}}
+        {{- fail (printf "kafka.sources.%s.annotations must be a map (got %v)" $key $annotations) -}}
+      {{- end -}}
+      {{- range $annotationKey, $annotationValue := $annotations -}}
+        {{- if not (kindIs "string" $annotationKey) -}}
+          {{- fail (printf "kafka.sources.%s.annotations keys must be strings (got %v)" $key $annotationKey) -}}
+        {{- end -}}
+        {{- if not (kindIs "string" $annotationValue) -}}
+          {{- fail (printf "kafka.sources.%s.annotations.%s must be a string (got %v)" $key $annotationKey $annotationValue) -}}
+        {{- end -}}
+      {{- end -}}
       {{- if $hasBroker -}}
         {{- if $source.sink -}}
           {{- fail (printf "kafka.sources.%s.sink must not be set when kafka.broker.enabled=true — sources sink to the broker; remove sink or disable the broker" $key) -}}

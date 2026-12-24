@@ -177,6 +177,38 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "is not of type 'object'",
     ),
     (
+        "kafka source annotation values must be strings (boolean)",
+        mutate(
+            ["kafka", "sources", "events"],
+            {"topic": "events", "annotations": {"enabled": True}},
+        ),
+        "is not of type 'string'",
+    ),
+    (
+        "kafka source annotation values must be strings (numeric)",
+        mutate(
+            ["kafka", "sources", "events"],
+            {"topic": "events", "annotations": {"max-scale": 10}},
+        ),
+        "is not of type 'string'",
+    ),
+    (
+        "kafka source annotation values must be strings (list)",
+        mutate(
+            ["kafka", "sources", "events"],
+            {"topic": "events", "annotations": {"scales": ["1", "2"]}},
+        ),
+        "is not of type 'string'",
+    ),
+    (
+        "kafka source annotation values must be strings (map)",
+        mutate(
+            ["kafka", "sources", "events"],
+            {"topic": "events", "annotations": {"limits": {"min": "1"}}},
+        ),
+        "is not of type 'string'",
+    ),
+    (
         "unknown kafka source net field",
         mutate(
             ["kafka", "sources", "events"],

@@ -262,7 +262,7 @@ sections following the table.
 | kafka.cluster.tls.enabled | bool | `false` | Enable the internal TLS listener. |
 | kafka.cluster.topics.create | bool | `true` | Create the source topics on the managed cluster. The chart owns the managed topic lifecycle: enabling provider auto-create (Redpanda `auto_create_topics_enabled` or Strimzi `auto.create.topics.enable`) while this is true fails rendering. Each topic adds a Topic/KafkaTopic readiness gate to the Helm release. |
 | kafka.cluster.topics.partitions | int | `3` | Partition count for created topics. |
-| kafka.sources | object | `{}` | Map of KafkaSource entries, keyed by source name. Each key renders a KafkaSource named `<release>-<key>-kafka-source`; every entry's `sink` must reference a key in `services` (validated at render time). See the Kafka Event Sources section for the per-entry schema. |
+| kafka.sources | object | `{}` | Map of KafkaSource entries, keyed by source name. Each key renders a KafkaSource named `<release>-<key>-kafka-source`; every entry's `sink` must reference a key in `services` (validated at render time). Per-entry `annotations` must be a map of string keys to string values, merged over `global.annotations` (per-source keys win). See the Kafka Event Sources section for the per-entry schema. |
 | kafka.triggers | object | `{}` | Map of Kafka Trigger entries, keyed by trigger name. Each key renders a Trigger named `<release>-<key>-trigger`; every entry's `subscriber` must reference a key in `services` (validated at render time). Requires `kafka.broker.enabled: true`. See the Kafka Event Sources section for the per-entry schema. |
 | kyverno.enabled | bool | `false` | Render the Kyverno admission policies. |
 | kyverno.scaling.apiVersion | string | `"policies.kyverno.io/v1beta1"` | Policy `apiVersion` (`policies.kyverno.io/v1beta1` for Kyverno >= 1.16, `policies.kyverno.io/v1` for Kyverno >= 1.17). |
@@ -501,7 +501,7 @@ Each key in `kafka.sources:` defines a KafkaSource. The `sink` field must refere
 | `kafka.sources.<key>.bootstrapServers` | List of bootstrap servers (overrides `kafka.bootstrapServers`) | `[kafka.kafka.svc.cluster.local:9092]` |
 | `kafka.sources.<key>.consumers` | Concurrent consumers per replica | `3` |
 | `kafka.sources.<key>.initialOffset` | `latest` or `earliest` | `latest` |
-| `kafka.sources.<key>.annotations` | Annotations added to the KafkaSource, merged over `global.annotations` | `{}` |
+| `kafka.sources.<key>.annotations` | String-valued annotations added to the KafkaSource metadata, merged over `global.annotations` (per-source keys win) | `{}` |
 | `kafka.sources.<key>.delivery.retry` | Delivery retry count | `5` |
 | `kafka.sources.<key>.delivery.backoffPolicy` | `linear` or `exponential` | `exponential` |
 | `kafka.sources.<key>.delivery.backoffDelay` | Backoff delay (ISO 8601) | `PT1S` |
@@ -525,7 +525,7 @@ Each key in `kafka.sources:` defines a KafkaSource. The `sink` field must refere
 
 `kafka.sources.<key>.topic` is optional. When it is omitted the loader defaults the source to the `events` topic, so a minimal source only needs `sink` (or `kafka.broker.enabled: true`). An explicit `topic` always wins.
 
-`kafka.sources.<key>.annotations` are applied to the rendered `KafkaSource` metadata and merged over `global.annotations` (per-source keys win). For example, Knative Eventing's KEDA autoscaler is configured with source annotations (requires KEDA and the `controller-autoscaler-keda: enabled` entry in the `config-kafka-features` ConfigMap):
+`kafka.sources.<key>.annotations` are applied to the rendered `KafkaSource` metadata and merged over `global.annotations` (per-source keys win). The value must be a map of string keys to string values: non-map annotations and non-string keys or values (booleans, numbers, lists, maps) fail rendering, and the values schema also requires string values. Quote numeric and boolean annotation values (for example `"1"` or `"true"`). Explicit `annotations: {}` renders no `metadata.annotations` map unless `global.annotations` is set. For example, Knative Eventing's KEDA autoscaler is configured with source annotations (requires KEDA and the `controller-autoscaler-keda: enabled` entry in the `config-kafka-features` ConfigMap):
 
 ```yaml
 kafka:

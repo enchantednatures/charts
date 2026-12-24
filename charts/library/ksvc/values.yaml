@@ -553,7 +553,9 @@ postgres:
 # Each key becomes a name suffix: <release-name>-<key>-kafka-source
 # The "sink" field must reference a key in the services map.
 # Per-entry "annotations" (default {}) are added to the KafkaSource metadata and
-# merged over global.annotations (per-source keys win).
+# merged over global.annotations (per-source keys win). Annotations must be a
+# map of string keys to string values; non-map values and non-string values are
+# rejected at render time (quote booleans/numbers, e.g. "1", "true").
 # Example:
 #   kafka:
 #     sources:
@@ -670,8 +672,10 @@ kafka:
 
   # -- Map of KafkaSource entries, keyed by source name. Each key renders a
   # KafkaSource named `<release>-<key>-kafka-source`; every entry's `sink` must
-  # reference a key in `services` (validated at render time). See the Kafka
-  # Event Sources section for the per-entry schema.
+  # reference a key in `services` (validated at render time). Per-entry
+  # `annotations` must be a map of string keys to string values, merged over
+  # `global.annotations` (per-source keys win). See the Kafka Event Sources
+  # section for the per-entry schema.
   sources: {}
 
   # Knative Eventing Kafka Broker (opt-in). When enabled, KafkaSources render

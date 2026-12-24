@@ -1546,7 +1546,10 @@
         },
         "annotations": {
           "type": "object",
-          "description": "Annotations added to the KafkaSource, merged over global.annotations."
+          "description": "String-valued annotations added to the KafkaSource metadata, merged over global.annotations with per-source keys taking precedence. All annotation keys and values must be strings.",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "net": {
           "type": "object",
