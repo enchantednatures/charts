@@ -920,7 +920,7 @@ lakehouse:
       # -- Gravitino container image repository.
       repository: apache/gravitino
       # -- Gravitino container image tag (pinned release; `latest` is rejected).
-      tag: "1.3.1"
+      tag: "2.0.0"
       # -- Image pull policy (`Always`, `IfNotPresent`, or `Never`).
       pullPolicy: IfNotPresent
 
@@ -1051,7 +1051,7 @@ lakehouse:
         endpointURL: ""
 
       # Iceberg REST endpoint client authentication is not wired by this
-      # first cut (pinned Gravitino 1.3.1 has no secret-backed client auth
+      # first cut (pinned Gravitino 2.0.0 has no secret-backed client auth
       # setting in gravitino.conf). Enabling this block fails validation.
       auth:
         # -- Enable optional Iceberg REST client auth (currently unsupported;

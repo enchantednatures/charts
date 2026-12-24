@@ -423,7 +423,7 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
                     "enabled": True,
                     "image": {
                         "repository": "apache/gravitino",
-                        "tag": "1.3.1",
+                        "tag": "2.0.0",
                         "pullPolicy": "IfNotPresent",
                     },
                     "replicas": 3,

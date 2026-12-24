@@ -758,7 +758,7 @@ The relevant values (`kyverno.enabled`, `kyverno.scaling.enabled`, `kyverno.scal
 
 ## Apache Gravitino + Iceberg REST Catalog (Experimental)
 
-`lakehouse.gravitino.enabled: true` renders an Apache Gravitino `Deployment` (`apache/gravitino:1.3.1` by default), a `Service`, a server configuration `ConfigMap` (`<release>-gravitino-config`), a connection metadata `ConfigMap` (`<release>-gravitino-connection`), and an optional `PodDisruptionBudget`. The image runs the Gravitino main server on `port` (default `8090`) and the embedded Iceberg REST auxiliary service on `iceberg.port` (default `9001`). The REST endpoint is `http://<release>-gravitino.<namespace>.svc.<global.clusterDomain>:<iceberg.port>/iceberg`, exposed in the connection ConfigMap as `data.uri` along with `data.catalog` and `data.warehouse`.
+`lakehouse.gravitino.enabled: true` renders an Apache Gravitino `Deployment` (`apache/gravitino:2.0.0` by default), a `Service`, a server configuration `ConfigMap` (`<release>-gravitino-config`), a connection metadata `ConfigMap` (`<release>-gravitino-connection`), and an optional `PodDisruptionBudget`. The image runs the Gravitino main server on `port` (default `8090`) and the embedded Iceberg REST auxiliary service on `iceberg.port` (default `9001`). The REST endpoint is `http://<release>-gravitino.<namespace>.svc.<global.clusterDomain>:<iceberg.port>/iceberg`, exposed in the connection ConfigMap as `data.uri` along with `data.catalog` and `data.warehouse`.
 
 ### Prerequisites
 
@@ -804,7 +804,7 @@ Probes default to the upstream Gravitino health endpoints `GET /api/health/live`
 
 ### Authentication and limitations
 
-*   **Iceberg REST authentication:** `iceberg.auth.enabled` / `iceberg.auth.existingSecret` are reserved in the values schema but **unsupported** in this first cut. Pinned Gravitino 1.3.1 has no Secret-backed client-auth property in `gravitino.conf` that can be wired cleanly via `secretKeyRef`, so setting them fails rendering with a clear error rather than embedding credentials. The Iceberg REST endpoint inherits Gravitino server authentication defaults; restrict exposure to trusted networks until server authentication support is added.
+*   **Iceberg REST authentication:** `iceberg.auth.enabled` / `iceberg.auth.existingSecret` are reserved in the values schema but **unsupported** in this first cut. Pinned Gravitino 2.0.0 has no Secret-backed client-auth property in `gravitino.conf` that can be wired cleanly via `secretKeyRef`, so setting them fails rendering with a clear error rather than embedding credentials. The Iceberg REST endpoint inherits Gravitino server authentication defaults; restrict exposure to trusted networks until server authentication support is added.
 *   **External metadata stores only:** neither the Gravitino metastore nor the Iceberg JDBC catalog is provisioned by the chart. No database/role creation or CNPG integration is included.
 *   **No service binding yet:** the connection ConfigMap is published for future consumers; binding services to it is tracked in issue #168 and is not part of this first cut.
 *   **Bucket credential lifecycle:** the `objectBuckets` claim Secret must exist before the Gravitino pod starts; pods remain in `CreateContainerConfigError` until the provisioner finishes creating it.

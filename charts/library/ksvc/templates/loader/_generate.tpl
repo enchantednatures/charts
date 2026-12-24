@@ -705,7 +705,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   {{- $lakehouseDefaults := dict
     "gravitino" (dict
       "enabled" false
-      "image" (dict "repository" "apache/gravitino" "tag" "1.3.1" "pullPolicy" "IfNotPresent")
+      "image" (dict "repository" "apache/gravitino" "tag" "2.0.0" "pullPolicy" "IfNotPresent")
       "replicas" 1
       "port" 8090
       "resources" (dict)

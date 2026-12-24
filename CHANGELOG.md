@@ -15,7 +15,7 @@ OCI artifact, so a patch or prerelease does not need its own entry here. The
 ### Added
 
 - **Experimental:** optional `lakehouse.gravitino` component that deploys Apache
-  Gravitino `1.3.1` with an embedded Iceberg REST catalog. Disabled by default;
+  Gravitino `2.0.0` with an embedded Iceberg REST catalog. Disabled by default;
   enabled renders a Deployment, Service, server configuration ConfigMap
   (`<release>-gravitino-config`), connection ConfigMap
   (`<release>-gravitino-connection` with `uri`, `catalog`, and `warehouse`),
@@ -37,7 +37,7 @@ OCI artifact, so a patch or prerelease does not need its own entry here. The
 - The first cut keeps Gravitino's metastore and Iceberg JDBC catalog external;
   it does not provision CNPG databases/roles and does not implement service
   binding (issue #168). `iceberg.auth` is reserved but rejected with a clear
-  validation error because pinned Gravitino `1.3.1` has no clean
+  validation error because pinned Gravitino `2.0.0` has no clean
   Secret-backed Iceberg REST client-auth configuration.
 - Credentials are never rendered into ConfigMaps or examples; they are wired
   through `secretKeyRef` environment variables and the claim Secret.

@@ -719,7 +719,7 @@ Call this from the loader to catch misconfigurations early.
     {{- $auth := $g.iceberg.auth | default dict -}}
     {{- $authSecret := $auth.existingSecret | default dict -}}
     {{- if or $auth.enabled $authSecret.name $authSecret.key -}}
-      {{- fail "lakehouse.gravitino.iceberg.auth is not supported with the pinned Gravitino 1.3.1 chart wiring — the Iceberg REST endpoint inherits the Gravitino server authenticators and has no Secret-backed client auth configuration; remove iceberg.auth or leave it disabled" -}}
+      {{- fail "lakehouse.gravitino.iceberg.auth is not supported with the pinned Gravitino 2.0.0 chart wiring — the Iceberg REST endpoint inherits the Gravitino server authenticators and has no Secret-backed client auth configuration; remove iceberg.auth or leave it disabled" -}}
     {{- end -}}
     {{- $pdb := $g.podDisruptionBudget | default dict -}}
     {{- if not (kindIs "map" $pdb) -}}

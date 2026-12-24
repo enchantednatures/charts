@@ -103,7 +103,7 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | CloudNativePG | release-1.25 | `postgresql.cnpg.io/v1` | Requires a `ClusterImageCatalog` named `postgresql` (chart default) or an override. |
 | Barman Cloud plugin | v0.15.1 | `barmancloud.cnpg.io/v1` | Only for `postgres.backup.enabled`; renders the `ObjectStore` CR. |
 | Dragonfly operator | v1.7.1 | `dragonflydb.io/v1alpha1` | Renders the `Dragonfly` CR. |
-| Apache Gravitino | 1.3.1 | n/a (plain Deployment/Service/ConfigMap) | `lakehouse.gravitino.enabled` runs the `apache/gravitino:1.3.1` image with an embedded Iceberg REST catalog; see the library README for external JDBC and `objectBuckets` prerequisites (Experimental). |
+| Apache Gravitino | 2.0.0 | n/a (plain Deployment/Service/ConfigMap) | `lakehouse.gravitino.enabled` runs the `apache/gravitino:2.0.0` image with an embedded Iceberg REST catalog; see the library README for external JDBC and `objectBuckets` prerequisites (Experimental). |
 | Flagger | v1.45.0 | `flagger.app/v1beta1` | Knative provider; Prometheus and the k6 load tester are configured on the Flagger installation. |
 | Kyverno | 3.9.1 chart; 1.19.1 CLI | >= 1.16 | `policies.kyverno.io/v1beta1` on Kyverno 1.16, `policies.kyverno.io/v1` on >= 1.17. |
 | Prometheus Operator | v0.94.2 | `monitoring.coreos.com/v1` | Renders `PodMonitor` and `PrometheusRule`; a Prometheus instance is also required by Flagger. |
