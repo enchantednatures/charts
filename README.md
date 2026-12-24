@@ -16,9 +16,9 @@ all supporting infrastructure. A ready-to-use application wrapper
 |------|-------------|
 | `charts/library/ksvc/` | The `ksvc` **library chart** — the templates and values that do all the work. See its [README](charts/library/ksvc/README.md) for the full values reference. |
 | `charts/app/ksvc/` | `ksvc-app`, a thin **application chart** wrapper that depends on `ksvc` and is a starting point for consumers. See its [README](charts/app/ksvc/README.md). |
-| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.0.0, with before/after values for every breaking change. |
-| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the `2.0.0` and `1.0.0` sections summarize the current release and the API freeze. |
-| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`. |
+| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.1.0, with before/after values for every breaking change. |
+| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the `2.1.0` section summarizes the current release, and the `2.0.0` / `1.0.0` sections cover the managed-Kafka breaking change and API freeze. |
+| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`, `object-bucket-notifications-auth-strimzi`, `object-bucket-notifications-auth-redpanda`. |
 | `test/` | Shared test fixtures (currently the Kyverno guardrail fixtures under `test/kyverno/`). |
 | `flux/` | Self-referential Flux GitOps bootstrap that syncs this repo into a cluster — see [flux/README.md](flux/README.md). |
 | `hack/` | Repo automation scripts: the PR version gate, local app-chart resolution, release gating and reconciliation, lock consistency, and schema, Kubernetes-version, requirements-docs, and Markdown-link checks. |
@@ -36,9 +36,10 @@ all supporting infrastructure. A ready-to-use application wrapper
     `oci://ghcr.io/enchantednatures/charts` dependency.
 
 Upgrading from `ksvc` 0.5.0? Read the [migration guide](MIGRATION.md) for the
-multi-service move, the 0.7-0.10 feature additions, the 1.0.0 API freeze, and
-the 2.0.0 managed-Kafka topic-ownership change, including before/after values
-for every breaking change.
+multi-service move, the 0.7-0.10 feature additions, the 1.0.0 API freeze, the
+2.0.0 managed-Kafka topic-ownership change, and the 2.1.0 bucket-notification
+`sink` and KafkaSource requirement, including before/after values for every
+breaking change.
 
 ## Requirements
 
@@ -211,7 +212,7 @@ Consumers reference a published chart by OCI repository and version:
 ```yaml
 dependencies:
   - name: ksvc
-    version: 2.0.0
+    version: 2.1.0
     repository: oci://ghcr.io/enchantednatures/charts
 ```
 

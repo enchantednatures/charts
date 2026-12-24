@@ -363,8 +363,10 @@ kafka:
       sink: api
 ```
 
-Redpanda requires the Redpanda operator `>= 26.2`. TLS requires cert-manager,
-and SCRAM requires `kafka.cluster.redpanda.sasl.secretRef`.
+Redpanda requires the Redpanda operator `>= 26.2`. With
+`kafka.cluster.tls.certManager.enabled: true`, TLS uses the chart-managed
+cert-manager CA; otherwise it uses the operator default certificate. SCRAM
+requires `kafka.cluster.redpanda.sasl.secretRef`.
 
 ### Kafka Broker and Triggers
 
@@ -792,6 +794,13 @@ therefore requires both:
 
 The `notifications.events` map is also the preferred shape; the legacy
 `notifications.put.enabled` shape remains accepted and is merged with `events`.
+
+Existing installations that manually configured notification KafkaSources
+(`kafka.sources.<key>`) and/or broker Triggers (`kafka.triggers.<key>`) for a
+notification topic must remove or replace them when adding `sink`. The chart
+now renders one `KafkaSource` per enabled event that delivers directly to
+`sink`; keeping a manual source or broker Trigger for the same notification
+topic produces duplicate event delivery.
 
 ## Verifying a migration
 

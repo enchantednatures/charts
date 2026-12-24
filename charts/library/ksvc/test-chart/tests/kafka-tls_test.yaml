@@ -116,7 +116,7 @@ tests:
           path: spec.clusterSpec.listeners.kafka.tls.enabled
           value: true
       - equal:
-          path: spec.clusterSpec.listeners.kafka.cert
+          path: spec.clusterSpec.listeners.kafka.tls.cert
           value: default
 
   - it: should default to Strimzi's native CA when cert-manager is not enabled
@@ -210,7 +210,7 @@ tests:
       value: Redpanda
     asserts:
       - equal:
-          path: spec.clusterSpec.listeners.kafka.requireClientAuth
+          path: spec.clusterSpec.listeners.kafka.tls.requireClientAuth
           value: true
 
   - it: should configure Strimzi clientsCa and listener mTLS when clientAuth is enabled

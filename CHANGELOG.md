@@ -37,6 +37,12 @@ OCI artifact, so a patch or prerelease does not need its own entry here. The
 
 ### Changed
 
+- **Breaking:** bucket notifications now render one Knative Eventing
+  `KafkaSource` per enabled event and require `sink` on `notifications` or on
+  each enabled event. Existing notification configs must add `sink` and install
+  the Knative Eventing `KafkaSource` CRD and controller. Remove any manually
+  configured notification KafkaSources and/or broker Triggers for the same
+  notification topic to avoid duplicate event delivery.
 - Authenticated bucket notifications require Rook >= 1.18 for
   `CephBucketTopic` Kafka Secret references. `disableVerifySSL` defaults to
   `true` when TLS is enabled because Rook has no CA reference for Kafka topics;

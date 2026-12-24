@@ -49,6 +49,8 @@ annotations:
       description: Authenticated Kafka bucket notifications for managed Strimzi and Redpanda, including SCRAM credential wiring, Write/Describe topic ACLs, and optional TLS (Experimental)
     - kind: added
       description: Bucket notifications render one KafkaSource per enabled event and support TLS to the managed Kafka cluster
+    - kind: changed
+      description: "**Breaking:** bucket notifications require sink and the Knative Eventing KafkaSource CRD/controller; remove manual notification KafkaSources/Triggers to avoid duplicate delivery"
     - kind: added
       description: PingSources sink to the Kafka Broker when kafka.broker.enabled is true
     - kind: fixed

@@ -446,6 +446,30 @@ tests:
           path: metadata.name
           value: test-release-uploads-put
 
+  - it: should fail when notifications is not a map
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications: invalid
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications must be a map"
+
+  - it: should fail when a legacy notification event is not a map
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.put: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.put must be a map"
+
+  - it: should fail when an events entry is not a map
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.events.put: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put must be a map"
+
   - it: should fail when an enabled event has no sink
     set:
       kafka.cluster.enabled: true

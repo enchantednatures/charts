@@ -520,20 +520,30 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   {{- $buckets := .Values.objectBuckets | default dict -}}
   {{- if kindIs "map" $buckets -}}
   {{- range $bucketKey, $bucket := $buckets -}}
-    {{- $raw := $bucket.notifications | default dict -}}
-    {{- if not (kindIs "map" $raw) -}}{{- $raw = dict -}}{{- end -}}
-    {{- range $eventName, $_ := $raw -}}
+    {{- $raw := $bucket.notifications -}}
+    {{- if kindIs "invalid" $raw -}}{{- $raw = dict -}}{{- end -}}
+    {{- if not (kindIs "map" $raw) -}}
+      {{- fail (printf "objectBuckets.%s.notifications must be a map" $bucketKey) -}}
+    {{- end -}}
+    {{- range $eventName, $eventRaw := $raw -}}
       {{- if not (or (has $eventName $eventOrder) (has $eventName $notificationFields)) -}}
         {{- fail (printf "objectBuckets.%s.notifications.%s is not a supported notification field or event (events must be put, post, copy, multipart, delete, or delete-marker)" $bucketKey $eventName) -}}
       {{- end -}}
+      {{- if and (has $eventName $eventOrder) (not (kindIs "map" $eventRaw)) (not (kindIs "invalid" $eventRaw)) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.%s must be a map" $bucketKey $eventName) -}}
+      {{- end -}}
     {{- end -}}
-    {{- $rawEvents := $raw.events | default dict -}}
+    {{- $rawEvents := $raw.events -}}
+    {{- if kindIs "invalid" $rawEvents -}}{{- $rawEvents = dict -}}{{- end -}}
     {{- if not (kindIs "map" $rawEvents) -}}
       {{- fail (printf "objectBuckets.%s.notifications.events must be a map" $bucketKey) -}}
     {{- end -}}
-    {{- range $eventName, $_ := $rawEvents -}}
+    {{- range $eventName, $eventRaw := $rawEvents -}}
       {{- if not (has $eventName $eventOrder) -}}
         {{- fail (printf "objectBuckets.%s.notifications.events.%s is not a supported event (use put, post, copy, multipart, delete, or delete-marker)" $bucketKey $eventName) -}}
+      {{- end -}}
+      {{- if and (not (kindIs "map" $eventRaw)) (not (kindIs "invalid" $eventRaw)) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.events.%s must be a map" $bucketKey $eventName) -}}
       {{- end -}}
     {{- end -}}
     {{- $eventsRaw := dict -}}
@@ -547,8 +557,11 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     {{- if hasKey $raw "enabled" -}}{{- $enabledAll = ($raw.enabled | default false) -}}{{- end -}}
     {{- $events := dict -}}
     {{- range $eventName := $eventOrder -}}
-      {{- $eventRaw := index $eventsRaw $eventName | default dict -}}
-      {{- if not (kindIs "map" $eventRaw) -}}{{- $eventRaw = dict -}}{{- end -}}
+      {{- $eventRaw := index $eventsRaw $eventName -}}
+      {{- if kindIs "invalid" $eventRaw -}}{{- $eventRaw = dict -}}{{- end -}}
+      {{- if not (kindIs "map" $eventRaw) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.events.%s must be a map" $bucketKey $eventName) -}}
+      {{- end -}}
       {{- $eventEnabled := false -}}
       {{- if hasKey $eventRaw "enabled" -}}
         {{- $eventEnabled = ($eventRaw.enabled | default false) -}}
@@ -775,9 +788,12 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   {{- range $key, $bucket := $buckets }}
     {{- $merged := mustMergeOverwrite (deepCopy $bucketDefaults) $bucket -}}
     {{- $_ := set $merged "bucketName" (default (include "ksvc.objectBucketName" (dict "root" $ "key" $key)) $merged.bucketName) -}}
-    {{- $notifications := $merged.notifications | default dict -}}
-    {{- if not (kindIs "map" $notifications) -}}
+    {{- $notifications := $merged.notifications -}}
+    {{- if kindIs "invalid" $notifications -}}
       {{- $notifications = dict -}}
+    {{- end -}}
+    {{- if not (kindIs "map" $notifications) -}}
+      {{- fail (printf "objectBuckets.%s.notifications must be a map" $key) -}}
     {{- end -}}
     {{- $_ := set $merged "notifications" $notifications -}}
     {{- $_ := set $buckets $key $merged -}}

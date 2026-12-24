@@ -27,14 +27,15 @@ chart-level `kafka.cluster.redpanda.extraClusterSpec` is merged into
 
 {{- $listenersCfg := $cluster.listeners | default dict -}}
 {{- $tlsPort := int ($listenersCfg.tlsPort | default 9093) -}}
-{{- $kafkaListener := dict "port" $tlsPort "tls" (dict "enabled" $cluster.tls.enabled) -}}
+{{- $listenerTLS := dict "enabled" $cluster.tls.enabled -}}
 {{- $cm := $cluster.tls.certManager | default dict -}}
 {{- if $cluster.tls.enabled -}}
-{{- $_ := set $kafkaListener "cert" "default" -}}
+{{- $_ := set $listenerTLS "cert" "default" -}}
 {{- if $cm.clientAuth -}}
-{{- $_ := set $kafkaListener "requireClientAuth" true -}}
+{{- $_ := set $listenerTLS "requireClientAuth" true -}}
 {{- end -}}
 {{- end -}}
+{{- $kafkaListener := dict "port" $tlsPort "tls" $listenerTLS -}}
 {{- if eq $cluster.auth.type "scram" -}}
 {{- $_ := set $kafkaListener "authenticationMethod" "sasl" -}}
 {{- end -}}
