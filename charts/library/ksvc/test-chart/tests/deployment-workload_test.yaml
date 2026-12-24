@@ -257,12 +257,30 @@ tests:
           path: spec.template.spec.serviceAccountName
           value: team.my-service-account
 
+  - it: should accept a dotted serviceAccountName with 63-character components
+    set:
+      services.api.serviceAccountName: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+  - it: should accept a single-character serviceAccountName component
+    set:
+      services.api.serviceAccountName: a.b
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: a.b
+
   - it: should fail on an invalid serviceAccountName
     set:
       services.api.serviceAccountName: Bad_Name
     asserts:
       - failedTemplate:
-          errorMessage: "services.api.serviceAccountName must be a valid Kubernetes ServiceAccount name: a DNS-1123 subdomain of lowercase letters, digits, '-' or '.', with each dot-separated component starting and ending with a letter or digit (max 253 chars, no empty components) (got \"Bad_Name\")"
+          errorMessage: "services.api.serviceAccountName must be a valid Kubernetes ServiceAccount name: a DNS-1123 subdomain of lowercase letters, digits, '-' or '.', with each dot-separated component 1-63 characters long and starting and ending with a letter or digit (max 253 chars total, no empty components) (got \"Bad_Name\")"
 
   - it: should render three documents when a PDB is enabled
     set:

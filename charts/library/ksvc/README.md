@@ -452,7 +452,7 @@ services:
       type: Deployment
 ```
 
-The chart only references an existing ServiceAccount; it does not create ServiceAccounts or RBAC (Roles, RoleBindings, ClusterRoles, or service-account tokens). Create the ServiceAccount and any permissions separately, for example in GitOps alongside the release. A non-empty value must be a valid Kubernetes ServiceAccount name (a DNS-1123 subdomain of at most 253 characters, using lowercase letters, digits, hyphens, and dots, with no empty components); invalid names fail rendering.
+The chart only references an existing ServiceAccount; it does not create ServiceAccounts or RBAC (Roles, RoleBindings, ClusterRoles, or service-account tokens). Create the ServiceAccount and any permissions separately, for example in GitOps alongside the release. A non-empty value must be a valid Kubernetes ServiceAccount name (a DNS-1123 subdomain of at most 253 characters, using lowercase letters, digits, hyphens, and dots, with each dot-separated component 1-63 characters long and no empty components); invalid names fail rendering.
 
 ### Metadata mapping
 

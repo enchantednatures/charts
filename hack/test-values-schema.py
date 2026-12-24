@@ -338,6 +338,19 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "does not match",
     ),
     (
+        "service account name with a 64-character component",
+        mutate(["services", "api", "serviceAccountName"], "a" * 64),
+        "does not match",
+    ),
+    (
+        "service account name with a 64-character dotted component",
+        mutate(
+            ["services", "api", "serviceAccountName"],
+            "a" * 63 + "." + "b" * 64,
+        ),
+        "does not match",
+    ),
+    (
         "service account name longer than 253 characters",
         mutate(["services", "api", "serviceAccountName"], "a" * 254),
         "is too long",
@@ -384,6 +397,17 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
     (
         "dotted service account name",
         mutate(["services", "api", "serviceAccountName"], "team.my-service-account"),
+    ),
+    (
+        "dotted service account name with 63-character components",
+        mutate(
+            ["services", "api", "serviceAccountName"],
+            "a" * 63 + "." + "b" * 63,
+        ),
+    ),
+    (
+        "single-character service account name component",
+        mutate(["services", "api", "serviceAccountName"], "a.b"),
     ),
 ]
 

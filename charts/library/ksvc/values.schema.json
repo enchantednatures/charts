@@ -1273,7 +1273,7 @@
           "type": "string",
           "description": "Existing Kubernetes ServiceAccount referenced by the workload pods (Knative Service or Deployment); the chart does not create ServiceAccounts or RBAC. Empty uses the namespace default ServiceAccount.",
           "maxLength": 253,
-          "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+          "pattern": "^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"
         },
         "scaling": {
           "type": "object",
