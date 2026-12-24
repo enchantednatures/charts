@@ -409,10 +409,10 @@ kafka:
       keyKey: tls.key
 ```
 
-*   `endpoint` is required when enabled and must be an `http://` or `https://` URL with a host.
+*   `endpoint` is required when enabled and must be an `http://` or `https://` URL with a host and an optional port between 1 and 65535.
 *   `compatibility` accepts the Confluent-compatible modes `BACKWARD`, `BACKWARD_TRANSITIVE`, `FORWARD`, `FORWARD_TRANSITIVE`, `FULL`, `FULL_TRANSITIVE`, and `NONE` (default `BACKWARD`).
-*   Auth is bearer-token only by reference: `auth.enabled: true` requires `auth.existingSecret.name` (a valid Kubernetes Secret name) and a non-empty, valid `auth.tokenKey` (default `token`). Inline credentials are not accepted or rendered.
-*   TLS references use the same naming as `kafka.sources.*.net.tls`: `caCertSecret`/`caCertKey` (default `ca.crt`), `certSecret`/`certKey` (default `tls.crt`), and `keySecret`/`keyKey` (default `tls.key`). Client `certSecret` and `keySecret` must be provided together as a pair; any referenced Secret names and keys must be valid Kubernetes names/keys.
+*   Auth is bearer-token only by reference: `auth.enabled: true` requires `auth.existingSecret.name` (a valid Kubernetes Secret name: DNS-1123 subdomain, each dot-separated label 1-63 characters, max 253 total) and a non-empty, valid `auth.tokenKey` (default `token`). Inline credentials are not accepted or rendered.
+*   TLS references use the same naming as `kafka.sources.*.net.tls`: `caCertSecret`/`caCertKey` (default `ca.crt`), `certSecret`/`certKey` (default `tls.crt`), and `keySecret`/`keyKey` (default `tls.key`). Client `certSecret` and `keySecret` must be provided together as a pair. A key is validated only when its paired Secret reference is set, so `tls.enabled: true` with no references requires no keys; any referenced Secret names and keys must be valid Kubernetes names/keys. `kafka.schemaRegistry`, `auth`, `tls`, and `auth.existingSecret` must be maps.
 *   The ConfigMap always sets `endpoint` and `compatibility`. When auth is enabled it adds `auth.existingSecret.name` and `auth.tokenKey`; when TLS is enabled it adds `tls.caCertSecret`/`tls.caCertKey`, `tls.certSecret`/`tls.certKey`, and `tls.keySecret`/`tls.keyKey` for the references that are set. No credential values are copied into the ConfigMap, and disabled sections render nothing.
 *   When `kafka.schemaRegistry.enabled` is false or unset, no ConfigMap is rendered and existing output is unchanged.
 

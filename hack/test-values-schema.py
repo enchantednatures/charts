@@ -272,6 +272,30 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "'yes' is not of type 'boolean'",
     ),
     (
+        "kafka schema registry Secret name label longer than 63 characters",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example",
+                "auth": {"enabled": True, "existingSecret": {"name": "a" * 64 + ".auth"}},
+            },
+        ),
+        "does not match",
+    ),
+    (
+        "kafka schema registry Secret name with empty component",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example",
+                "auth": {"enabled": True, "existingSecret": {"name": "schema..auth"}},
+            },
+        ),
+        "does not match",
+    ),
+    (
         "unknown kafka schema registry tls field",
         mutate(
             ["kafka", "schemaRegistry"],
@@ -437,6 +461,20 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
                     "certKey": "tls.crt",
                     "keySecret": "schema-registry-client-tls",
                     "keyKey": "tls.key",
+                },
+            },
+        ),
+    ),
+    (
+        "kafka schema registry dotted Secret name with 63-char label",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example.svc.cluster.local:8443",
+                "auth": {
+                    "enabled": True,
+                    "existingSecret": {"name": "a" * 63 + ".b.schema-registry-auth"},
                 },
             },
         ),

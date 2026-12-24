@@ -382,6 +382,14 @@ Call this from the loader to catch misconfigurations early.
     {{- if not (regexMatch "(?i)^https?://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?([/?#][^ \t]*)?$" $endpoint) -}}
       {{- fail (printf "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got %v)" $schemaRegistry.endpoint) -}}
     {{- end -}}
+    {{- $authority := regexFind "(?i)^https?://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?" $endpoint -}}
+    {{- $portMatch := regexFind ":[0-9]+$" $authority -}}
+    {{- if $portMatch -}}
+      {{- $port := int (trimPrefix ":" $portMatch) -}}
+      {{- if or (lt $port 1) (gt $port 65535) -}}
+        {{- fail (printf "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got %v)" $schemaRegistry.endpoint) -}}
+      {{- end -}}
+    {{- end -}}
     {{- $srAuth := $schemaRegistry.auth | default dict -}}
     {{- if $srAuth.enabled -}}
       {{- $authSecretName := $srAuth.existingSecret.name | default "" | toString -}}
@@ -408,23 +416,26 @@ Call this from the loader to catch misconfigurations early.
       {{- end -}}
       {{- if $caCertSecret -}}
         {{- include "ksvc.validate.secretName" (dict "value" $caCertSecret "path" "kafka.schemaRegistry.tls.caCertSecret") -}}
-        {{- if not ($srTls.caCertKey | default "" | toString) -}}
+        {{- $caCertKey := $srTls.caCertKey | default "" | toString -}}
+        {{- if not $caCertKey -}}
           {{- fail "kafka.schemaRegistry.tls.caCertKey is required when kafka.schemaRegistry.tls.caCertSecret is set" -}}
         {{- end -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $caCertKey "path" "kafka.schemaRegistry.tls.caCertKey") -}}
       {{- end -}}
-      {{- include "ksvc.validate.secretKey" (dict "value" ($srTls.caCertKey | default "" | toString) "path" "kafka.schemaRegistry.tls.caCertKey") -}}
       {{- if and $certSecret $keySecret -}}
         {{- include "ksvc.validate.secretName" (dict "value" $certSecret "path" "kafka.schemaRegistry.tls.certSecret") -}}
         {{- include "ksvc.validate.secretName" (dict "value" $keySecret "path" "kafka.schemaRegistry.tls.keySecret") -}}
-        {{- if not ($srTls.certKey | default "" | toString) -}}
+        {{- $certKey := $srTls.certKey | default "" | toString -}}
+        {{- if not $certKey -}}
           {{- fail "kafka.schemaRegistry.tls.certKey is required when kafka.schemaRegistry.tls.certSecret is set" -}}
         {{- end -}}
-        {{- if not ($srTls.keyKey | default "" | toString) -}}
+        {{- $keyKey := $srTls.keyKey | default "" | toString -}}
+        {{- if not $keyKey -}}
           {{- fail "kafka.schemaRegistry.tls.keyKey is required when kafka.schemaRegistry.tls.keySecret is set" -}}
         {{- end -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $certKey "path" "kafka.schemaRegistry.tls.certKey") -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $keyKey "path" "kafka.schemaRegistry.tls.keyKey") -}}
       {{- end -}}
-      {{- include "ksvc.validate.secretKey" (dict "value" ($srTls.certKey | default "" | toString) "path" "kafka.schemaRegistry.tls.certKey") -}}
-      {{- include "ksvc.validate.secretKey" (dict "value" ($srTls.keyKey | default "" | toString) "path" "kafka.schemaRegistry.tls.keyKey") -}}
     {{- end -}}
   {{- end -}}
 
@@ -644,12 +655,12 @@ Call this from the loader to catch misconfigurations early.
 
 {{/*
 ksvc.validate.secretName — Validate a referenced Kubernetes Secret name
-(DNS-1123 subdomain, at most 253 characters).
+(DNS-1123 subdomain, each dot-separated label 1-63 characters, max 253 total).
 */}}
 {{- define "ksvc.validate.secretName" -}}
 {{- $v := .value | default "" | toString -}}
-{{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $v)) -}}
-  {{- fail (printf "%s must be a valid Kubernetes Secret name (DNS-1123 subdomain, max 253 characters) (got %v)" .path .value) -}}
+{{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$" $v)) -}}
+  {{- fail (printf "%s must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got %v)" .path .value) -}}
 {{- end -}}
 {{- end }}
 
@@ -660,6 +671,43 @@ ksvc.validate.secretKey — Validate a referenced Kubernetes Secret data key.
 {{- $v := .value | default "" | toString -}}
 {{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[-._a-zA-Z0-9]+$" $v)) -}}
   {{- fail (printf "%s must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got %v)" .path .value) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.validate.kafkaSchemaRegistryShapes — Validate kafka.schemaRegistry nesting
+shapes before defaults are merged. Consumer wrapper charts can bypass the
+library chart's values.schema.json, so non-map values would otherwise produce
+cryptic template errors or be silently replaced by defaults.
+*/}}
+{{- define "ksvc.validate.kafkaSchemaRegistryShapes" -}}
+{{- $kafka := .Values.kafka -}}
+{{- if and $kafka (not (kindIs "map" $kafka)) -}}
+  {{- fail (printf "kafka must be a map (got %v)" $kafka) -}}
+{{- end -}}
+{{- if and (kindIs "map" $kafka) (hasKey $kafka "schemaRegistry") -}}
+  {{- $sr := $kafka.schemaRegistry -}}
+  {{- if not (kindIs "map" $sr) -}}
+    {{- fail (printf "kafka.schemaRegistry must be a map (got %v)" $sr) -}}
+  {{- end -}}
+  {{- if hasKey $sr "auth" -}}
+    {{- $auth := $sr.auth -}}
+    {{- if not (kindIs "map" $auth) -}}
+      {{- fail (printf "kafka.schemaRegistry.auth must be a map (got %v)" $auth) -}}
+    {{- end -}}
+    {{- if hasKey $auth "existingSecret" -}}
+      {{- $existingSecret := $auth.existingSecret -}}
+      {{- if not (kindIs "map" $existingSecret) -}}
+        {{- fail (printf "kafka.schemaRegistry.auth.existingSecret must be a map (got %v)" $existingSecret) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if hasKey $sr "tls" -}}
+    {{- $tls := $sr.tls -}}
+    {{- if not (kindIs "map" $tls) -}}
+      {{- fail (printf "kafka.schemaRegistry.tls must be a map (got %v)" $tls) -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 {{- end }}
 

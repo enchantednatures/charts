@@ -224,7 +224,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "secretRef": {
-                      "type": "string"
+                      "$ref": "#/$defs/secretName"
                     }
                   }
                 }
@@ -241,7 +241,8 @@
               "type": "boolean"
             },
             "endpoint": {
-              "type": "string"
+              "type": "string",
+              "description": "Schema registry base URL (http:// or https:// with a host and optional port 1-65535); required when enabled"
             },
             "compatibility": {
               "type": "string",
@@ -267,7 +268,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "name": {
-                      "type": "string"
+                      "$ref": "#/$defs/secretName"
                     }
                   }
                 },
@@ -284,19 +285,19 @@
                   "type": "boolean"
                 },
                 "caCertSecret": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "caCertKey": {
                   "type": "string"
                 },
                 "certSecret": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "certKey": {
                   "type": "string"
                 },
                 "keySecret": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "keyKey": {
                   "type": "string"
@@ -345,7 +346,7 @@
                   "minimum": 1
                 },
                 "authSecretName": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "extra": {
                   "type": "object"
@@ -556,7 +557,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "secretName": {
-                      "type": "string"
+                      "$ref": "#/$defs/secretName"
                     },
                     "accessKeyIdKey": {
                       "type": "string"
@@ -728,7 +729,7 @@
               "additionalProperties": false,
               "properties": {
                 "name": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "key": {
                   "type": "string"
@@ -740,7 +741,7 @@
               "additionalProperties": false,
               "properties": {
                 "name": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "key": {
                   "type": "string"
@@ -754,7 +755,7 @@
           "additionalProperties": false,
           "properties": {
             "secretName": {
-              "type": "string"
+              "$ref": "#/$defs/secretName"
             },
             "certManager": {
               "type": "object",
@@ -925,6 +926,12 @@
     "services"
   ],
   "$defs": {
+    "secretName": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$",
+      "description": "Kubernetes Secret name (DNS-1123 subdomain; each dot-separated label 1-63 characters, total max 253); empty when unset"
+    },
     "objectBucketEntry": {
       "type": "object",
       "additionalProperties": false,
@@ -999,7 +1006,7 @@
           "type": "string"
         },
         "secretName": {
-          "type": "string"
+          "$ref": "#/$defs/secretName"
         },
         "envNames": {
           "$ref": "#/$defs/objectBucketEnvNames"
@@ -1335,7 +1342,7 @@
                 ],
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "$ref": "#/$defs/secretName"
                   }
                 }
               }
@@ -1629,19 +1636,19 @@
                   "type": "boolean"
                 },
                 "caCertSecret": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "caCertKey": {
                   "type": "string"
                 },
                 "certSecret": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "certKey": {
                   "type": "string"
                 },
                 "keySecret": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "keyKey": {
                   "type": "string"
@@ -1664,13 +1671,13 @@
                   ]
                 },
                 "userSecret": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "userKey": {
                   "type": "string"
                 },
                 "passwordSecret": {
-                  "type": "string"
+                  "$ref": "#/$defs/secretName"
                 },
                 "passwordKey": {
                   "type": "string"

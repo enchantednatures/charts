@@ -659,13 +659,14 @@ kafka:
   # External/existing schema registry integration (phase 1, Experimental,
   # opt-in). When enabled, the chart renders
   # `<fullname>-schema-registry-connection` with non-secret connection metadata
-  # and references to existing Secrets. Managed registry deployments and
+  # and references to existing Secrets. `schemaRegistry`, `auth`, `tls`, and
+  # `auth.existingSecret` must be maps. Managed registry deployments and
   # service-level binding are documented follow-ups.
   schemaRegistry:
     # -- Enable the schema registry connection ConfigMap.
     enabled: false
-    # -- Schema registry base URL (`http://` or `https://` with a host);
-    # required when enabled.
+    # -- Schema registry base URL (`http://` or `https://` with a host and
+    # optional port 1-65535); required when enabled.
     endpoint: ""
     # -- Schema compatibility mode (Confluent-compatible): `BACKWARD`,
     # `BACKWARD_TRANSITIVE`, `FORWARD`, `FORWARD_TRANSITIVE`, `FULL`,
@@ -677,7 +678,8 @@ kafka:
       # -- Emit auth Secret reference metadata in the connection ConfigMap.
       enabled: false
       existingSecret:
-        # -- Existing Secret name containing the bearer token; required when
+        # -- Existing Secret name containing the bearer token (DNS-1123
+        # subdomain, each label 1-63 characters, max 253 total); required when
         # `auth.enabled` is true.
         name: ""
       # -- Key in `auth.existingSecret.name` containing the bearer token.
@@ -687,17 +689,23 @@ kafka:
     tls:
       # -- Emit TLS Secret reference metadata in the connection ConfigMap.
       enabled: false
-      # -- Existing Secret name containing the CA certificate bundle.
+      # -- Existing Secret name containing the CA certificate bundle (DNS-1123
+      # subdomain, each label 1-63 characters, max 253 total).
       caCertSecret: ""
-      # -- Key in `tls.caCertSecret` containing the CA certificate bundle.
+      # -- Key in `tls.caCertSecret` containing the CA certificate bundle;
+      # validated only when `tls.caCertSecret` is set.
       caCertKey: ca.crt
-      # -- Existing Secret name containing the client certificate (mTLS).
+      # -- Existing Secret name containing the client certificate (mTLS); must
+      # be paired with `tls.keySecret`.
       certSecret: ""
-      # -- Key in `tls.certSecret` containing the client certificate.
+      # -- Key in `tls.certSecret` containing the client certificate; validated
+      # only when `tls.certSecret` is set.
       certKey: tls.crt
-      # -- Existing Secret name containing the client private key (mTLS).
+      # -- Existing Secret name containing the client private key (mTLS); must
+      # be paired with `tls.certSecret`.
       keySecret: ""
-      # -- Key in `tls.keySecret` containing the client private key.
+      # -- Key in `tls.keySecret` containing the client private key; validated
+      # only when `tls.keySecret` is set.
       keyKey: tls.key
 
   # -- Map of KafkaSource entries, keyed by source name. Each key renders a

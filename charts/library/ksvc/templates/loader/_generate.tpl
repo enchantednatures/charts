@@ -7,6 +7,10 @@ merged. We must apply defaults explicitly before rendering.
 */}}
 {{- define "ksvc.loader.generate" -}}
 
+  {{/* Validate shapes before defaults are merged so non-map values are not
+       silently replaced or allowed to fail with cryptic template errors. */}}
+  {{- include "ksvc.validate.kafkaSchemaRegistryShapes" . -}}
+
   {{/* ============================================================ */}}
   {{/* Apply defaults for values not provided by the consumer       */}}
   {{/* ============================================================ */}}

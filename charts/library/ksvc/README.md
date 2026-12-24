@@ -267,18 +267,18 @@ sections following the table.
 | kafka.cluster.topics.create | bool | `true` | Create the source topics on the managed cluster. The chart owns the managed topic lifecycle: enabling provider auto-create (Redpanda `auto_create_topics_enabled` or Strimzi `auto.create.topics.enable`) while this is true fails rendering. Each topic adds a Topic/KafkaTopic readiness gate to the Helm release. |
 | kafka.cluster.topics.partitions | int | `3` | Partition count for created topics. |
 | kafka.schemaRegistry.auth.enabled | bool | `false` | Emit auth Secret reference metadata in the connection ConfigMap. |
-| kafka.schemaRegistry.auth.existingSecret.name | string | `""` | Existing Secret name containing the bearer token; required when `auth.enabled` is true. |
+| kafka.schemaRegistry.auth.existingSecret.name | string | `""` | Existing Secret name containing the bearer token (DNS-1123 subdomain, each label 1-63 characters, max 253 total); required when `auth.enabled` is true. |
 | kafka.schemaRegistry.auth.tokenKey | string | `"token"` | Key in `auth.existingSecret.name` containing the bearer token. |
 | kafka.schemaRegistry.compatibility | string | `"BACKWARD"` | Schema compatibility mode (Confluent-compatible): `BACKWARD`, `BACKWARD_TRANSITIVE`, `FORWARD`, `FORWARD_TRANSITIVE`, `FULL`, `FULL_TRANSITIVE`, or `NONE`. |
 | kafka.schemaRegistry.enabled | bool | `false` | Enable the schema registry connection ConfigMap. |
-| kafka.schemaRegistry.endpoint | string | `""` | Schema registry base URL (`http://` or `https://` with a host); required when enabled. |
-| kafka.schemaRegistry.tls.caCertKey | string | `"ca.crt"` | Key in `tls.caCertSecret` containing the CA certificate bundle. |
-| kafka.schemaRegistry.tls.caCertSecret | string | `""` | Existing Secret name containing the CA certificate bundle. |
-| kafka.schemaRegistry.tls.certKey | string | `"tls.crt"` | Key in `tls.certSecret` containing the client certificate. |
-| kafka.schemaRegistry.tls.certSecret | string | `""` | Existing Secret name containing the client certificate (mTLS). |
+| kafka.schemaRegistry.endpoint | string | `""` | Schema registry base URL (`http://` or `https://` with a host and optional port 1-65535); required when enabled. |
+| kafka.schemaRegistry.tls.caCertKey | string | `"ca.crt"` | Key in `tls.caCertSecret` containing the CA certificate bundle; validated only when `tls.caCertSecret` is set. |
+| kafka.schemaRegistry.tls.caCertSecret | string | `""` | Existing Secret name containing the CA certificate bundle (DNS-1123 subdomain, each label 1-63 characters, max 253 total). |
+| kafka.schemaRegistry.tls.certKey | string | `"tls.crt"` | Key in `tls.certSecret` containing the client certificate; validated only when `tls.certSecret` is set. |
+| kafka.schemaRegistry.tls.certSecret | string | `""` | Existing Secret name containing the client certificate (mTLS); must be paired with `tls.keySecret`. |
 | kafka.schemaRegistry.tls.enabled | bool | `false` | Emit TLS Secret reference metadata in the connection ConfigMap. |
-| kafka.schemaRegistry.tls.keyKey | string | `"tls.key"` | Key in `tls.keySecret` containing the client private key. |
-| kafka.schemaRegistry.tls.keySecret | string | `""` | Existing Secret name containing the client private key (mTLS). |
+| kafka.schemaRegistry.tls.keyKey | string | `"tls.key"` | Key in `tls.keySecret` containing the client private key; validated only when `tls.keySecret` is set. |
+| kafka.schemaRegistry.tls.keySecret | string | `""` | Existing Secret name containing the client private key (mTLS); must be paired with `tls.certSecret`. |
 | kafka.sources | object | `{}` | Map of KafkaSource entries, keyed by source name. Each key renders a KafkaSource named `<release>-<key>-kafka-source`; every entry's `sink` must reference a key in `services` (validated at render time). See the Kafka Event Sources section for the per-entry schema. |
 | kafka.triggers | object | `{}` | Map of Kafka Trigger entries, keyed by trigger name. Each key renders a Trigger named `<release>-<key>-trigger`; every entry's `subscriber` must reference a key in `services` (validated at render time). Requires `kafka.broker.enabled: true`. See the Kafka Event Sources section for the per-entry schema. |
 | kyverno.enabled | bool | `false` | Render the Kyverno admission policies. |
@@ -628,10 +628,10 @@ kafka:
       keyKey: tls.key
 ```
 
-*   `endpoint` is required when enabled and must be an `http://` or `https://` URL with a host.
+*   `endpoint` is required when enabled and must be an `http://` or `https://` URL with a host and an optional port between 1 and 65535.
 *   `compatibility` accepts the Confluent-compatible modes `BACKWARD`, `BACKWARD_TRANSITIVE`, `FORWARD`, `FORWARD_TRANSITIVE`, `FULL`, `FULL_TRANSITIVE`, and `NONE` (default `BACKWARD`).
-*   Auth is bearer-token only by reference: `auth.enabled: true` requires `auth.existingSecret.name` (a valid Kubernetes Secret name) and a non-empty, valid `auth.tokenKey` (default `token`). Inline credentials are not accepted or rendered.
-*   TLS references use the same naming as `kafka.sources.*.net.tls`: `caCertSecret`/`caCertKey` (default `ca.crt`), `certSecret`/`certKey` (default `tls.crt`), and `keySecret`/`keyKey` (default `tls.key`). Client `certSecret` and `keySecret` must be provided together as a pair; any referenced Secret names and keys must be valid Kubernetes names/keys.
+*   Auth is bearer-token only by reference: `auth.enabled: true` requires `auth.existingSecret.name` (a valid Kubernetes Secret name: DNS-1123 subdomain, each dot-separated label 1-63 characters, max 253 total) and a non-empty, valid `auth.tokenKey` (default `token`). Inline credentials are not accepted or rendered.
+*   TLS references use the same naming as `kafka.sources.*.net.tls`: `caCertSecret`/`caCertKey` (default `ca.crt`), `certSecret`/`certKey` (default `tls.crt`), and `keySecret`/`keyKey` (default `tls.key`). Client `certSecret` and `keySecret` must be provided together as a pair. A key is validated only when its paired Secret reference is set, so `tls.enabled: true` with no references requires no keys; any referenced Secret names and keys must be valid Kubernetes names/keys. `kafka.schemaRegistry`, `auth`, `tls`, and `auth.existingSecret` must be maps.
 *   The ConfigMap always sets `endpoint` and `compatibility`. When auth is enabled it adds `auth.existingSecret.name` and `auth.tokenKey`; when TLS is enabled it adds `tls.caCertSecret`/`tls.caCertKey`, `tls.certSecret`/`tls.certKey`, and `tls.keySecret`/`tls.keyKey` for the references that are set. No credential values are copied into the ConfigMap, and disabled sections render nothing.
 *   When `kafka.schemaRegistry.enabled` is false or unset, no ConfigMap is rendered and existing output is unchanged.
 
