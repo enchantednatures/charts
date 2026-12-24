@@ -10,6 +10,16 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.1.0] - 2026-12-23
+
+### Added
+
+- `kafka.sources.<key>.annotations` sets metadata annotations on each rendered
+  `KafkaSource`, merged over `global.annotations` with per-source keys taking
+  precedence. This enables Knative Eventing KEDA autoscaling annotations
+  (`autoscaling.eventing.knative.dev/min-scale` / `max-scale`) and other
+  per-source metadata without a post-renderer.
+
 ## [2.0.0] - 2026-11-22
 
 ### Added

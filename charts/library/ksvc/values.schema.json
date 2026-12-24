@@ -1544,6 +1544,13 @@
           "type": "string",
           "description": "Must reference a key in the services map"
         },
+        "annotations": {
+          "type": "object",
+          "description": "String-valued annotations added to the KafkaSource metadata, merged over global.annotations with per-source keys taking precedence. All annotation keys and values must be strings.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "net": {
           "type": "object",
           "additionalProperties": false,

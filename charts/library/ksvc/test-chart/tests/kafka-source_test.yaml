@@ -129,6 +129,105 @@ tests:
               fieldRef:
                 fieldPath: metadata.namespace
 
+  - it: should not render annotations when none are set
+    documentIndex: 1
+    asserts:
+      - isNull:
+          path: metadata.annotations
+
+  - it: should render global annotations on the KafkaSource
+    set:
+      global.annotations.team: platform
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.annotations.team
+          value: platform
+
+  - it: should render per-source annotations on the KafkaSource
+    set:
+      kafka.sources.events.annotations:
+        autoscaling.eventing.knative.dev/min-scale: "1"
+        autoscaling.eventing.knative.dev/max-scale: "10"
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.annotations["autoscaling.eventing.knative.dev/min-scale"]
+          value: "1"
+      - equal:
+          path: metadata.annotations["autoscaling.eventing.knative.dev/max-scale"]
+          value: "10"
+
+  - it: should not render annotations when annotations is explicitly empty
+    set:
+      kafka.sources.events.annotations: {}
+    documentIndex: 1
+    asserts:
+      - isNull:
+          path: metadata.annotations
+
+  - it: should merge per-source annotations over global annotations
+    set:
+      global.annotations:
+        team: platform
+        owner: ops
+      kafka.sources.events.annotations:
+        team: events
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.annotations.team
+          value: events
+      - equal:
+          path: metadata.annotations.owner
+          value: ops
+
+  - it: should fail when annotations is not a map
+    set:
+      kafka.sources.events.annotations:
+        - invalid
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.sources.events.annotations must be a map (got [invalid])"
+
+  - it: should fail when an annotation value is a boolean
+    set:
+      kafka.sources.events.annotations:
+        autoscaling.eventing.knative.dev/min-scale: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.sources.events.annotations.autoscaling.eventing.knative.dev/min-scale must be a string (got true)"
+
+  - it: should fail when an annotation value is numeric
+    set:
+      kafka.sources.events.annotations:
+        autoscaling.eventing.knative.dev/min-scale: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.sources.events.annotations.autoscaling.eventing.knative.dev/min-scale must be a string (got 1)"
+
+  - it: should fail when an annotation value is a list
+    set:
+      kafka.sources.events.annotations:
+        autoscaling.eventing.knative.dev/min-scale:
+          - "1"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.sources.events.annotations.autoscaling.eventing.knative.dev/min-scale must be a string (got [1])"
+
+  - it: should fail when an annotation value is a map
+    set:
+      kafka.sources.events.annotations:
+        autoscaling.eventing.knative.dev/min-scale:
+          min: "1"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.sources.events.annotations.autoscaling.eventing.knative.dev/min-scale must be a string (got map[min:1])"
+
+  # Helm normalizes YAML/JSON map keys to strings before templates run, so a
+  # non-string key cannot reach .Values through helm-unittest's JSON-backed
+  # values. The validator still checks key kinds defensively for direct callers.
+
   - it: should honor a custom DLQ port and env
     set:
       kafka.sources.events.dlq.port: 9090

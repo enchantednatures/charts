@@ -369,6 +369,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     "consumers" 3
     "initialOffset" "latest"
     "sink" ""
+    "annotations" (dict)
     "delivery" (dict "retry" 5 "backoffPolicy" "exponential" "backoffDelay" "PT1S")
     "dlq" (dict "enabled" true
       "image" (dict "repository" "gcr.io/knative-releases/knative.dev/eventing/cmd/event_display" "tag" "latest")
