@@ -216,7 +216,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     "workload" (dict
       "type" "Knative"
       "replicas" 1
-      "strategy" (dict "maxUnavailable" 0 "maxSurge" 1)
+      "strategy" (dict "type" "RollingUpdate" "maxUnavailable" 0 "maxSurge" 1)
       "terminationGracePeriodSeconds" 300
       "preStopSleepSeconds" 0
     )

@@ -10,6 +10,24 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.1.0] - 2026-12-23
+
+### Added
+
+- `services.<key>.workload.strategy.type` selects the Deployment rollout
+  strategy: `RollingUpdate` (default, preserving the existing rendered output)
+  or `Recreate`, which renders `strategy: { type: Recreate }` without a
+  `rollingUpdate` block. Combining `Recreate` with non-default `maxUnavailable`
+  or `maxSurge` values fails rendering with an actionable error instead of
+  silently ignoring them. `Recreate` is Deployment-only; setting it on a
+  Knative workload fails rendering. Render-time validation also rejects
+  non-map `workload`/`workload.strategy` blocks and non-string `strategy.type`
+  with actionable errors when consumer wrappers bypass `values.schema.json`.
+- Documented single-replica PodDisruptionBudget semantics: a PDB cannot provide
+  availability for one replica and can block node drains. `podDisruptionBudget.enabled`
+  remains the explicit opt-in/opt-out, and existing single-replica PDB
+  configurations remain accepted.
+
 ## [2.0.0] - 2026-11-22
 
 ### Added
