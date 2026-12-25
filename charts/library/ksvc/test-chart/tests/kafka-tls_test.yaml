@@ -375,3 +375,230 @@ tests:
       - equal:
           path: spec.net.tls.key.secretKeyRef.name
           value: test-release-kafka-client-tls
+
+  - it: should use an external issuerRef without rendering a self-signed Issuer
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.issuerRef.kind: ClusterIssuer
+      kafka.cluster.tls.certManager.issuerRef.group: cert-manager.example.io
+    asserts:
+      - not: true
+        containsDocument:
+          kind: Issuer
+          apiVersion: cert-manager.io/v1
+          name: test-release-kafka-selfsigned
+      - equal:
+          path: spec.issuerRef.name
+          value: external-issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.kind
+          value: ClusterIssuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.group
+          value: cert-manager.example.io
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.clusterCa.certManager.issuerRef.name
+          value: test-release-kafka-ca-issuer
+        documentSelector:
+          path: kind
+          value: Kafka
+      - equal:
+          path: spec.clusterCa.certManager.issuerRef.kind
+          value: Issuer
+        documentSelector:
+          path: kind
+          value: Kafka
+      - equal:
+          path: spec.clusterCa.certManager.caCertRef.secretName
+          value: test-release-kafka-ca
+        documentSelector:
+          path: kind
+          value: Kafka
+
+  - it: should use an external issuerRef for the Redpanda CA certificate
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.issuerRef.kind: Issuer
+      kafka.cluster.tls.certManager.issuerRef.group: cert-manager.example.io
+    asserts:
+      - not: true
+        containsDocument:
+          kind: Issuer
+          apiVersion: cert-manager.io/v1
+          name: test-release-kafka-selfsigned
+      - equal:
+          path: spec.issuerRef.name
+          value: external-issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.kind
+          value: Issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.group
+          value: cert-manager.example.io
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.clusterSpec.tls.certs.default.issuerRef.name
+          value: test-release-kafka-ca-issuer
+        documentSelector:
+          path: kind
+          value: Redpanda
+
+  - it: should honor caSecretName and caIssuerName overrides for Strimzi and KafkaSources
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.caSecretName: custom-kafka-ca
+      kafka.cluster.tls.certManager.caIssuerName: custom-kafka-ca-issuer
+      kafka.cluster.tls.certManager.clientAuth: true
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+    documentSelector:
+      path: metadata.name
+      value: custom-kafka-ca-issuer
+    asserts:
+      - equal:
+          path: kind
+          value: Issuer
+      - equal:
+          path: metadata.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.ca.secretName
+          value: custom-kafka-ca
+
+  - it: should use caSecretName and caIssuerName overrides in Strimzi broker certificates
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.caSecretName: custom-kafka-ca
+      kafka.cluster.tls.certManager.caIssuerName: custom-kafka-ca-issuer
+      kafka.cluster.tls.certManager.clientAuth: true
+    documentSelector:
+      path: kind
+      value: Kafka
+    asserts:
+      - equal:
+          path: spec.clusterCa.certManager.issuerRef.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.clusterCa.certManager.caCertRef.secretName
+          value: custom-kafka-ca
+      - equal:
+          path: spec.clientsCa.certManager.issuerRef.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.clientsCa.certManager.caCertRef.secretName
+          value: custom-kafka-ca
+
+  - it: should use caSecretName and caIssuerName overrides in certificate and KafkaSource references
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.caSecretName: custom-kafka-ca
+      kafka.cluster.tls.certManager.caIssuerName: custom-kafka-ca-issuer
+      kafka.cluster.tls.certManager.clientAuth: true
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+    asserts:
+      - equal:
+          path: spec.secretName
+          value: custom-kafka-ca
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.name
+          value: external-issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.name
+          value: custom-kafka-ca-issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-client
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.name
+          value: custom-kafka-ca
+        documentSelector:
+          path: kind
+          value: KafkaSource
+
+  - it: should use caSecretName and caIssuerName overrides for Redpanda
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.caSecretName: custom-kafka-ca
+      kafka.cluster.tls.certManager.caIssuerName: custom-kafka-ca-issuer
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-kafka-ca-issuer
+        documentSelector:
+          path: metadata.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.ca.secretName
+          value: custom-kafka-ca
+        documentSelector:
+          path: metadata.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.secretName
+          value: custom-kafka-ca
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.clusterSpec.tls.certs.default.issuerRef.name
+          value: custom-kafka-ca-issuer
+        documentSelector:
+          path: kind
+          value: Redpanda
+
+  - it: should reject certManager without TLS
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.cluster.tls.certManager.enabled requires kafka.cluster.tls.enabled=true"

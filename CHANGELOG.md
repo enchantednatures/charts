@@ -35,14 +35,24 @@ OCI artifact, so a patch or prerelease does not need its own entry here. The
   values. Strimzi client-auth mTLS configures `spec.clientsCa` from the same
   cert-manager CA as `spec.clusterCa`.
 
+### Breaking changes
+
+- **Chart**: `ksvc` `2.0.0` to `2.1.0`
+- **Affected values**: `objectBuckets.<key>.notifications`
+- **Before**: Legacy notifications rendered `CephBucketNotification` and
+  `CephBucketTopic` resources without per-event `KafkaSource` resources, so no
+  `sink` was required.
+- **After**: The chart renders one Knative Eventing `KafkaSource` per enabled
+  event and requires `sink` on `notifications` or on each enabled event, plus
+  the Knative Eventing `KafkaSource` CRD and controller.
+- **Migration**: Add `sink` (or a per-event `sink`) for every enabled
+  notification, install the Knative Eventing `KafkaSource` CRD and controller,
+  and remove any manually configured notification `KafkaSource`s and/or broker
+  `Trigger`s for the same notification topics to avoid duplicate event
+  delivery.
+
 ### Changed
 
-- **Breaking:** bucket notifications now render one Knative Eventing
-  `KafkaSource` per enabled event and require `sink` on `notifications` or on
-  each enabled event. Existing notification configs must add `sink` and install
-  the Knative Eventing `KafkaSource` CRD and controller. Remove any manually
-  configured notification KafkaSources and/or broker Triggers for the same
-  notification topic to avoid duplicate event delivery.
 - Authenticated bucket notifications require Rook >= 1.18 for
   `CephBucketTopic` Kafka Secret references. `disableVerifySSL` defaults to
   `true` when TLS is enabled because Rook has no CA reference for Kafka topics;

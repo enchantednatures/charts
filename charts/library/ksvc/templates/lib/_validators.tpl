@@ -401,6 +401,9 @@ Call this from the loader to catch misconfigurations early.
         {{- fail "kafka.cluster.tls.certManager.clientAuth is not supported with kafka.cluster.provider=strimzi and kafka.cluster.auth.type=scram — Strimzi listeners use SCRAM-SHA-512 authentication, not mTLS" -}}
       {{- end -}}
     {{- end -}}
+    {{- if and $clusterCM.enabled (not $cluster.tls.enabled) -}}
+      {{- fail "kafka.cluster.tls.certManager.enabled requires kafka.cluster.tls.enabled=true" -}}
+    {{- end -}}
     {{- include "ksvc.validate.requireInteger" (dict "value" $cluster.topics.partitions "path" "kafka.cluster.topics.partitions") -}}
     {{- if lt (int $cluster.topics.partitions) 1 -}}
       {{- fail (printf "kafka.cluster.topics.partitions must be >= 1 (got %d)" (int $cluster.topics.partitions)) -}}

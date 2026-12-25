@@ -197,7 +197,12 @@ managed Kafka username used by CephBucketTopic.spec.endpoint.kafka.userSecretRef
 The password always comes from the managed KafkaUser/User Secret.
 */}}
 {{- define "ksvc.objectBucketKafkaAuthSecretName" -}}
-{{- printf "%s-object-bucket-kafka-auth" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- $base := printf "%s-object-bucket-kafka-auth" (include "ksvc.fullname" .) -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- end -}}
 {{- end }}
 
 {{- define "ksvc.postgresName" -}}

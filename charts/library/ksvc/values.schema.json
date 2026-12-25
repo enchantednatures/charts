@@ -1157,10 +1157,12 @@
           "minimum": 1
         },
         "delivery": {
-          "type": "object"
+          "description": "Delivery settings forwarded to the per-event KafkaSource.",
+          "$ref": "#/$defs/delivery"
         },
         "dlq": {
-          "type": "object"
+          "description": "Dead-letter queue settings forwarded to the per-event KafkaSource.",
+          "$ref": "#/$defs/dlq"
         }
       }
     },
@@ -1786,70 +1788,10 @@
           }
         },
         "delivery": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "retry": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "backoffPolicy": {
-              "type": "string",
-              "enum": [
-                "linear",
-                "exponential"
-              ]
-            },
-            "backoffDelay": {
-              "type": "string"
-            }
-          }
+          "$ref": "#/$defs/delivery"
         },
         "dlq": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            },
-            "image": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "repository": {
-                  "type": "string"
-                },
-                "tag": {
-                  "type": "string"
-                }
-              }
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "env": {
-              "type": "array"
-            },
-            "scaling": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "minScale": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "maxScale": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            },
-            "resources": {
-              "$ref": "#/$defs/resources"
-            }
-          }
+          "$ref": "#/$defs/dlq"
         },
         "partitions": {
           "type": "integer",
@@ -1887,70 +1829,10 @@
           }
         },
         "delivery": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "retry": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "backoffPolicy": {
-              "type": "string",
-              "enum": [
-                "linear",
-                "exponential"
-              ]
-            },
-            "backoffDelay": {
-              "type": "string"
-            }
-          }
+          "$ref": "#/$defs/delivery"
         },
         "dlq": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            },
-            "image": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "repository": {
-                  "type": "string"
-                },
-                "tag": {
-                  "type": "string"
-                }
-              }
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "env": {
-              "type": "array"
-            },
-            "scaling": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "minScale": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "maxScale": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            },
-            "resources": {
-              "$ref": "#/$defs/resources"
-            }
-          }
+          "$ref": "#/$defs/dlq"
         }
       }
     },
@@ -2035,6 +1917,72 @@
         },
         "group": {
           "type": "string"
+        }
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "retry": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "backoffPolicy": {
+          "type": "string",
+          "enum": [
+            "linear",
+            "exponential"
+          ]
+        },
+        "backoffDelay": {
+          "type": "string"
+        }
+      }
+    },
+    "dlq": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            }
+          }
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "env": {
+          "type": "array"
+        },
+        "scaling": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minScale": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxScale": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
         }
       }
     }
