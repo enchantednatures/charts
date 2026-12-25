@@ -675,10 +675,29 @@ ksvc.validate.secretKey — Validate a referenced Kubernetes Secret data key.
 {{- end }}
 
 {{/*
+ksvc.validate.rejectUnknownKeys — Fail when a map contains a key outside the
+allowed list. Used to enforce strict value shapes for wrapper charts that
+bypass values.schema.json.
+*/}}
+{{- define "ksvc.validate.rejectUnknownKeys" -}}
+{{- $allowed := .allowed -}}
+{{- range $key, $_ := .map -}}
+  {{- if not (has $key $allowed) -}}
+    {{- $message := printf "%s.%s is not a supported field (allowed: %s)" $.path $key (join ", " $allowed) -}}
+    {{- if $.hint -}}
+      {{- $message = printf "%s — %s" $message $.hint -}}
+    {{- end -}}
+    {{- fail $message -}}
+  {{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 ksvc.validate.kafkaSchemaRegistryShapes — Validate kafka.schemaRegistry nesting
-shapes before defaults are merged. Consumer wrapper charts can bypass the
-library chart's values.schema.json, so non-map values would otherwise produce
-cryptic template errors or be silently replaced by defaults.
+shapes and reject unknown keys before defaults are merged. Consumer wrapper
+charts can bypass the library chart's values.schema.json, so non-map values
+would otherwise produce cryptic template errors or be silently replaced by
+defaults, and unknown keys (including inline credentials) would be ignored.
 */}}
 {{- define "ksvc.validate.kafkaSchemaRegistryShapes" -}}
 {{- $kafka := .Values.kafka -}}
@@ -690,16 +709,19 @@ cryptic template errors or be silently replaced by defaults.
   {{- if not (kindIs "map" $sr) -}}
     {{- fail (printf "kafka.schemaRegistry must be a map (got %v)" $sr) -}}
   {{- end -}}
+  {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $sr "path" "kafka.schemaRegistry" "allowed" (list "enabled" "endpoint" "compatibility" "auth" "tls")) -}}
   {{- if hasKey $sr "auth" -}}
     {{- $auth := $sr.auth -}}
     {{- if not (kindIs "map" $auth) -}}
       {{- fail (printf "kafka.schemaRegistry.auth must be a map (got %v)" $auth) -}}
     {{- end -}}
+    {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $auth "path" "kafka.schemaRegistry.auth" "allowed" (list "enabled" "existingSecret" "tokenKey") "hint" "inline credentials are not supported; reference an existing Secret via auth.existingSecret.name") -}}
     {{- if hasKey $auth "existingSecret" -}}
       {{- $existingSecret := $auth.existingSecret -}}
       {{- if not (kindIs "map" $existingSecret) -}}
         {{- fail (printf "kafka.schemaRegistry.auth.existingSecret must be a map (got %v)" $existingSecret) -}}
       {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $existingSecret "path" "kafka.schemaRegistry.auth.existingSecret" "allowed" (list "name")) -}}
     {{- end -}}
   {{- end -}}
   {{- if hasKey $sr "tls" -}}
@@ -707,6 +729,7 @@ cryptic template errors or be silently replaced by defaults.
     {{- if not (kindIs "map" $tls) -}}
       {{- fail (printf "kafka.schemaRegistry.tls must be a map (got %v)" $tls) -}}
     {{- end -}}
+    {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $tls "path" "kafka.schemaRegistry.tls" "allowed" (list "enabled" "caCertSecret" "caCertKey" "certSecret" "certKey" "keySecret" "keyKey")) -}}
   {{- end -}}
 {{- end -}}
 {{- end }}

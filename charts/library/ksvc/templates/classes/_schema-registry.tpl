@@ -17,7 +17,7 @@ metadata:
     {{- include "ksvc.labels" . | nindent 4 }}
     app.kubernetes.io/component: schema-registry-connection
 data:
-  endpoint: {{ $sr.endpoint | toString | quote }}
+  endpoint: {{ $sr.endpoint | toString | trim | quote }}
   compatibility: {{ $sr.compatibility | toString | quote }}
   {{- if and $auth.enabled $auth.existingSecret.name }}
   auth.existingSecret.name: {{ $auth.existingSecret.name | toString | quote }}

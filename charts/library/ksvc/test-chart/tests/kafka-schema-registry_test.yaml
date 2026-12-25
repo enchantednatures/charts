@@ -150,6 +150,31 @@ tests:
           path: data.endpoint
           value: http://[2001:db8::1]:8080/apis/registry/v3
 
+  - it: should render a padded endpoint trimmed to the validated URL
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: "  https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3  "
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+
+  - it: should render a block-scalar endpoint trimmed to the validated URL
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: |
+        https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+
   # ---------- auth and TLS reference metadata ----------
   - it: should render auth and TLS reference metadata without secret values
     set:
@@ -647,3 +672,51 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "kafka.schemaRegistry.auth.existingSecret must be a map (got not-a-map)"
+
+  - it: should fail on an unknown kafka.schemaRegistry field
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.unknownField: value
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.unknownField is not a supported field (allowed: enabled, endpoint, compatibility, auth, tls)"
+
+  - it: should fail on an unknown kafka.schemaRegistry.tls field
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.unexpected: value
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.unexpected is not a supported field (allowed: enabled, caCertSecret, caCertKey, certSecret, certKey, keySecret, keyKey)"
+
+  - it: should fail on inline kafka.schemaRegistry.auth.username
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.username: user
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.username is not a supported field (allowed: enabled, existingSecret, tokenKey) — inline credentials are not supported; reference an existing Secret via auth.existingSecret.name"
+
+  - it: should fail on inline kafka.schemaRegistry.auth.password
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.password: secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.password is not a supported field (allowed: enabled, existingSecret, tokenKey) — inline credentials are not supported; reference an existing Secret via auth.existingSecret.name"
+
+  - it: should fail on an unknown kafka.schemaRegistry.auth.existingSecret field
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.auth.existingSecret.key: token
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.existingSecret.key is not a supported field (allowed: name)"

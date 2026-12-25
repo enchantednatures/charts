@@ -224,7 +224,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "secretRef": {
-                      "$ref": "#/$defs/secretName"
+                      "type": "string"
                     }
                   }
                 }
@@ -268,7 +268,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "name": {
-                      "$ref": "#/$defs/secretName"
+                      "$ref": "#/$defs/schemaRegistrySecretName"
                     }
                   }
                 },
@@ -285,19 +285,19 @@
                   "type": "boolean"
                 },
                 "caCertSecret": {
-                  "$ref": "#/$defs/secretName"
+                  "$ref": "#/$defs/schemaRegistrySecretName"
                 },
                 "caCertKey": {
                   "type": "string"
                 },
                 "certSecret": {
-                  "$ref": "#/$defs/secretName"
+                  "$ref": "#/$defs/schemaRegistrySecretName"
                 },
                 "certKey": {
                   "type": "string"
                 },
                 "keySecret": {
-                  "$ref": "#/$defs/secretName"
+                  "$ref": "#/$defs/schemaRegistrySecretName"
                 },
                 "keyKey": {
                   "type": "string"
@@ -346,7 +346,7 @@
                   "minimum": 1
                 },
                 "authSecretName": {
-                  "$ref": "#/$defs/secretName"
+                  "type": "string"
                 },
                 "extra": {
                   "type": "object"
@@ -557,7 +557,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "secretName": {
-                      "$ref": "#/$defs/secretName"
+                      "type": "string"
                     },
                     "accessKeyIdKey": {
                       "type": "string"
@@ -729,7 +729,7 @@
               "additionalProperties": false,
               "properties": {
                 "name": {
-                  "$ref": "#/$defs/secretName"
+                  "type": "string"
                 },
                 "key": {
                   "type": "string"
@@ -741,7 +741,7 @@
               "additionalProperties": false,
               "properties": {
                 "name": {
-                  "$ref": "#/$defs/secretName"
+                  "type": "string"
                 },
                 "key": {
                   "type": "string"
@@ -755,7 +755,7 @@
           "additionalProperties": false,
           "properties": {
             "secretName": {
-              "$ref": "#/$defs/secretName"
+              "type": "string"
             },
             "certManager": {
               "type": "object",
@@ -926,7 +926,7 @@
     "services"
   ],
   "$defs": {
-    "secretName": {
+    "schemaRegistrySecretName": {
       "type": "string",
       "maxLength": 253,
       "pattern": "^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$",
@@ -1006,7 +1006,7 @@
           "type": "string"
         },
         "secretName": {
-          "$ref": "#/$defs/secretName"
+          "type": "string"
         },
         "envNames": {
           "$ref": "#/$defs/objectBucketEnvNames"
@@ -1342,7 +1342,7 @@
                 ],
                 "properties": {
                   "name": {
-                    "$ref": "#/$defs/secretName"
+                    "type": "string"
                   }
                 }
               }
@@ -1636,19 +1636,19 @@
                   "type": "boolean"
                 },
                 "caCertSecret": {
-                  "$ref": "#/$defs/secretName"
+                  "type": "string"
                 },
                 "caCertKey": {
                   "type": "string"
                 },
                 "certSecret": {
-                  "$ref": "#/$defs/secretName"
+                  "type": "string"
                 },
                 "certKey": {
                   "type": "string"
                 },
                 "keySecret": {
-                  "$ref": "#/$defs/secretName"
+                  "type": "string"
                 },
                 "keyKey": {
                   "type": "string"
@@ -1671,13 +1671,13 @@
                   ]
                 },
                 "userSecret": {
-                  "$ref": "#/$defs/secretName"
+                  "type": "string"
                 },
                 "userKey": {
                   "type": "string"
                 },
                 "passwordSecret": {
-                  "$ref": "#/$defs/secretName"
+                  "type": "string"
                 },
                 "passwordKey": {
                   "type": "string"
