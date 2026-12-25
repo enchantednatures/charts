@@ -2,8 +2,8 @@
 
 A small collection of Helm charts for running **serverless services on
 Knative** with optional CloudNativePG PostgreSQL, Kafka event sources,
-DragonflyDB caches, Flagger canaries, Ceph RGW object buckets, and Kyverno
-guardrails.
+DragonflyDB caches, optional Apache Gravitino/Iceberg REST lakehouse
+catalogs, Flagger canaries, Ceph RGW object buckets, and Kyverno guardrails.
 
 The centrepiece is `ksvc`, a **library chart**: consumers declare one or more
 services in a `services:` map and the library renders the Knative Services and
@@ -16,9 +16,9 @@ all supporting infrastructure. A ready-to-use application wrapper
 |------|-------------|
 | `charts/library/ksvc/` | The `ksvc` **library chart** — the templates and values that do all the work. See its [README](charts/library/ksvc/README.md) for the full values reference. |
 | `charts/app/ksvc/` | `ksvc-app`, a thin **application chart** wrapper that depends on `ksvc` and is a starting point for consumers. See its [README](charts/app/ksvc/README.md). |
-| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.0.0, with before/after values for every breaking change. |
-| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the `2.0.0` and `1.0.0` sections summarize the current release and the API freeze. |
-| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`. |
+| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.0.0, with before/after values for every breaking change; `2.1.0` is additive. |
+| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the `2.1.0` section summarizes the current release, while `2.0.0` and `1.0.0` record the managed-Kafka change and API freeze. |
+| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`, `lakehouse-gravitino`. |
 | `test/` | Shared test fixtures (currently the Kyverno guardrail fixtures under `test/kyverno/`). |
 | `flux/` | Self-referential Flux GitOps bootstrap that syncs this repo into a cluster — see [flux/README.md](flux/README.md). |
 | `hack/` | Repo automation scripts: the PR version gate, local app-chart resolution, release gating and reconciliation, lock consistency, and schema, Kubernetes-version, requirements-docs, and Markdown-link checks. |
@@ -28,7 +28,8 @@ all supporting infrastructure. A ready-to-use application wrapper
 
 *   **[ksvc library chart](charts/library/ksvc/README.md)** — Knative Services
     (plus opt-in standard Deployments for long-running services), CloudNativePG,
-    Kafka sources + DLQ, DragonflyDB, Flagger canaries, Ceph RGW object buckets,
+    Kafka sources + DLQ, DragonflyDB, Flagger canaries, optional Apache
+    Gravitino/Iceberg REST lakehouse catalogs, Ceph RGW object buckets, and
     Kyverno admission policies. Its README is generated from `values.yaml` by
     [helm-docs](https://github.com/norwoodj/helm-docs) (`make docs`).
 *   **[ksvc-app application chart](charts/app/ksvc/README.md)** (`charts/app/ksvc/`) — wraps `ksvc` so that
@@ -89,7 +90,7 @@ requires Kubernetes >= 1.32; the Strimzi e2e job pins a Kind 1.32 node image.
 
 ### Compatibility matrix
 
-This matrix targets the `ksvc` **2.0.0** line and the `ksvc-app` wrapper. Both
+This matrix targets the `ksvc` **2.1.0** line and the `ksvc-app` wrapper. Both
 charts expose the same values surface; `ksvc-app` pins a matching published
 `ksvc` release.
 
@@ -103,6 +104,7 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | CloudNativePG | release-1.25 | `postgresql.cnpg.io/v1` | Requires a `ClusterImageCatalog` named `postgresql` (chart default) or an override. |
 | Barman Cloud plugin | v0.15.1 | `barmancloud.cnpg.io/v1` | Only for `postgres.backup.enabled`; renders the `ObjectStore` CR. |
 | Dragonfly operator | v1.7.1 | `dragonflydb.io/v1alpha1` | Renders the `Dragonfly` CR. |
+| Apache Gravitino | 2.0.0 | n/a (plain Deployment/Service/ConfigMap) | `lakehouse.gravitino.enabled` runs the `apache/gravitino:2.0.0` image with an embedded Iceberg REST catalog; see the library README for external JDBC and `objectBuckets` prerequisites (Experimental). |
 | Flagger | v1.45.0 | `flagger.app/v1beta1` | Knative provider; Prometheus and the k6 load tester are configured on the Flagger installation. |
 | Kyverno | 3.9.1 chart; 1.19.1 CLI | >= 1.16 | `policies.kyverno.io/v1beta1` on Kyverno 1.16, `policies.kyverno.io/v1` on >= 1.17. |
 | Prometheus Operator | v0.94.2 | `monitoring.coreos.com/v1` | Renders `PodMonitor` and `PrometheusRule`; a Prometheus instance is also required by Flagger. |
@@ -209,7 +211,7 @@ Consumers reference a published chart by OCI repository and version:
 ```yaml
 dependencies:
   - name: ksvc
-    version: 2.0.0
+    version: 2.1.0
     repository: oci://ghcr.io/enchantednatures/charts
 ```
 

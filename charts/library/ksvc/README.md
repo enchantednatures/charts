@@ -1,12 +1,12 @@
 # ksvc
 
-Helm library chart for deploying **multiple Knative services** (or standard Deployments for long-running workloads such as websockets) with integrated CloudNativePG, Kafka event sources, DragonflyDB, and Flagger canary releases.
+Helm library chart for deploying **multiple Knative services** (or standard Deployments for long-running workloads such as websockets) with integrated CloudNativePG, Kafka event sources, DragonflyDB, optional Apache Gravitino/Iceberg REST lakehouse catalogs, and Flagger canary releases.
 
 ## Overview
 
 This library chart provides a standardized way to deploy serverless applications on Kubernetes using Knative Serving. Consumers define one or more services via a `services:` map, and the library renders all required Kubernetes and Custom Resource manifests. A service can opt into a standard Kubernetes Deployment instead of Knative (see [Long-Running Services](#long-running-services-deployment-workload)).
 
-Infrastructure resources (PostgreSQL, DragonflyDB) are shared globally across all services in the release, while Kafka event sources and Flagger canary configs are scoped per-source and per-service respectively.
+Infrastructure resources (PostgreSQL, DragonflyDB, and the optional Gravitino lakehouse catalog) are shared globally across all services in the release, while Kafka event sources and Flagger canary configs are scoped per-source and per-service respectively.
 
 > **Upgrading from 0.5.0?** See the repository [migration guide](../../../MIGRATION.md) for the multi-service move, the 0.7-0.10 additions, and the 1.0.0 API freeze.
 
@@ -41,7 +41,8 @@ Consumer Chart
                     ├── CephBucketTopic + CephBucketNotification (per enabled event, opt-in)
                     ├── KafkaTopic for bucket notifications (managed Kafka, opt-in)
                     ├── CNPG Cluster, Pooler, Backup, ObjectStore, PodMonitor, Alerts
-                    └── Dragonfly
+                    ├── Dragonfly
+                    └── Gravitino Deployment, Service, ConfigMaps, optional PDB (lakehouse.gravitino.enabled, opt-in)
 ```
 
 ### Naming Conventions
@@ -62,6 +63,9 @@ Consumer Chart
 | PingSource | `<release>-<source-key>-ping-source` (per `pingsources` entry) |
 | CNPG Cluster | `<release>` (global) |
 | Dragonfly | `<release>` (global) |
+| Gravitino Deployment / Service / PDB (opt-in) | `<release>-gravitino` (global) |
+| Gravitino server ConfigMap (opt-in) | `<release>-gravitino-config` |
+| Gravitino connection ConfigMap (opt-in) | `<release>-gravitino-connection` |
 | ObjectBucketClaim | `<release>-<key>` (per `objectBuckets` entry) |
 | CephBucketTopic / Kafka topic | `<release>-<bucket-key>-<event-key>` (per enabled notification; `topicName` overrides) |
 | CephBucketNotification | `<release>-<bucket-key>-<event-key>` (hashed to 43 chars when longer; Rook's OBC label limit) |
@@ -122,6 +126,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
 | **PingSource** | PingSource (per entry in `pingsources`) | Per-source |
 | **PostgreSQL** | Cluster, Pooler, ObjectStore, ScheduledBackup, PodMonitor, PrometheusRule | Global |
 | **DragonflyDB** | Dragonfly | Global |
+| **Gravitino/Iceberg (opt-in)** | Deployment, Service, server ConfigMap, connection ConfigMap, optional PodDisruptionBudget | Global |
 | **Object Buckets (opt-in)** | ObjectBucketClaim (per entry in `objectBuckets`) | Global |
 | **App bucket access (opt-in)** | Env/envFrom entries on the referenced Knative Service or Deployment | Per-service |
 | **Bucket notifications (opt-in)** | CephBucketTopic + CephBucketNotification + KafkaTopic/Topic (per enabled event) | Global |
@@ -138,6 +143,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 | Deployment workload (`workload.type: Deployment`) | Stable | Follows the versioning policy. |
 | PostgreSQL (CloudNativePG) | Stable | Follows the versioning policy. |
 | Dragonfly | Stable | Follows the versioning policy. |
+| Lakehouse Gravitino (`lakehouse.gravitino`) | Experimental | First cut: external JDBC metastore/catalog only, no Iceberg REST auth wiring or service binding yet. |
 | Flagger canary | Stable | Follows the versioning policy. |
 | Object buckets (`objectBuckets`) | Stable | Follows the versioning policy. |
 | App bucket access (`services.<key>.objectBuckets`) | Stable | Follows the versioning policy. |
@@ -153,7 +159,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 
 > **Schema validation note:** Helm does **not** validate a library chart's `values.schema.json` against consumer values passed through the loader — the schema above `ksvc`'s own install only. Render-time checks enforced by `_validators.tpl` (required fields, cross-references, cert-manager issuers) are the true enforcement; CI validates example values against this schema. If a "required" check matters, also rely on the validator behavior.
 >
-> Scaling and replica/instance counts are also enforced at render time by `_validators.tpl`: service scaling (`minScale`, `maxScale`, `target`, `containerConcurrency`, `timeoutSeconds`), postgres instances (1–16), pooler instances (≥ 1), and Dragonfly replicas (1–16). The Dragonfly PDB rules are checked too: `minAvailable` and `maxUnavailable` are mutually exclusive (setting both non-zero now fails rendering) and `minAvailable` must be `<= replicas`.
+> Scaling and replica/instance counts are also enforced at render time by `_validators.tpl`: service scaling (`minScale`, `maxScale`, `target`, `containerConcurrency`, `timeoutSeconds`), postgres instances (1–16), pooler instances (≥ 1), Dragonfly replicas (1–16), and Gravitino replicas (1–16), ports, probes, PDB bounds, required JDBC URLs/Secret refs, and the `objectBuckets` warehouse reference. The Dragonfly PDB rules are checked too: `minAvailable` and `maxUnavailable` are mutually exclusive (setting both non-zero now fails rendering) and `minAvailable` must be `<= replicas`. The Gravitino PDB follows the same mutual-exclusion rule and requires exactly one bound when enabled.
 
 The table below is generated from [`values.yaml`](values.yaml) by
 [helm-docs](https://github.com/norwoodj/helm-docs) — do not edit it by hand,
@@ -268,6 +274,44 @@ sections following the table.
 | kyverno.scaling.apiVersion | string | `"policies.kyverno.io/v1beta1"` | Policy `apiVersion` (`policies.kyverno.io/v1beta1` for Kyverno >= 1.16, `policies.kyverno.io/v1` for Kyverno >= 1.17). |
 | kyverno.scaling.enabled | bool | `false` | Render the scaling/HA guardrail policies (Knative Service, CNPG instances, Dragonfly replicas/PDB). |
 | kyverno.scaling.validationActions | list | `["Deny"]` | Enforcement actions (`Deny` and/or `Audit`). |
+| lakehouse.gravitino.enabled | bool | `false` | Enable the Apache Gravitino server and Iceberg REST catalog. |
+| lakehouse.gravitino.iceberg.auth.enabled | bool | `false` | Enable optional Iceberg REST client auth (currently unsupported; fails render validation with a clear message). |
+| lakehouse.gravitino.iceberg.auth.existingSecret.key | string | `""` | Key within the auth Secret (unsupported in this first cut). |
+| lakehouse.gravitino.iceberg.auth.existingSecret.name | string | `""` | Secret containing the Iceberg REST auth credential (unsupported in this first cut; fails render validation when set). |
+| lakehouse.gravitino.iceberg.catalogName | string | `"lakehouse"` | Iceberg catalog name advertised in the connection ConfigMap and passed to the JDBC catalog backend. |
+| lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.key | string | `""` | Key within the password Secret. |
+| lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.name | string | `""` | Secret containing the Iceberg JDBC password. |
+| lakehouse.gravitino.iceberg.jdbc.url | string | `""` | JDBC URL for the Iceberg catalog backend (`jdbc:postgresql://...` or `jdbc:mysql://...`). |
+| lakehouse.gravitino.iceberg.jdbc.userSecretRef.key | string | `""` | Key within the username Secret. |
+| lakehouse.gravitino.iceberg.jdbc.userSecretRef.name | string | `""` | Secret containing the Iceberg JDBC username. |
+| lakehouse.gravitino.iceberg.port | int | `9001` | Port for the embedded Gravitino Iceberg REST auxiliary service. The REST endpoint is served at `/iceberg` on this port. |
+| lakehouse.gravitino.iceberg.warehouse.bucketRef | string | `""` | Key of an `objectBuckets` entry used to derive the warehouse bucket name, endpoint URL, region, and claim-named S3 credentials. Required when Gravitino is enabled. |
+| lakehouse.gravitino.iceberg.warehouse.endpointURL | string | `""` | Optional S3 endpoint URL override for the referenced bucket entry. |
+| lakehouse.gravitino.iceberg.warehouse.path | string | `""` | Optional path joined under the derived `s3://<bucketName>/` warehouse URI. |
+| lakehouse.gravitino.iceberg.warehouse.pathStyleAccess | bool | `true` | Enable S3 path-style access (default `true` for RGW-compatible S3). |
+| lakehouse.gravitino.iceberg.warehouse.region | string | `""` | Optional region override for the referenced bucket entry. |
+| lakehouse.gravitino.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy (`Always`, `IfNotPresent`, or `Never`). |
+| lakehouse.gravitino.image.repository | string | `"apache/gravitino"` | Gravitino container image repository. |
+| lakehouse.gravitino.image.tag | string | `"2.0.0"` | Gravitino container image tag (pinned release; `latest` is rejected). |
+| lakehouse.gravitino.metastore.jdbcUrl | string | `""` | External JDBC URL for Gravitino's relational metastore (`jdbc:postgresql://...` or `jdbc:mysql://...`). |
+| lakehouse.gravitino.metastore.passwordSecretRef.key | string | `""` | Key within the password Secret. |
+| lakehouse.gravitino.metastore.passwordSecretRef.name | string | `""` | Secret containing the metastore JDBC password. |
+| lakehouse.gravitino.metastore.userSecretRef.key | string | `""` | Key within the username Secret. |
+| lakehouse.gravitino.metastore.userSecretRef.name | string | `""` | Secret containing the metastore JDBC username. |
+| lakehouse.gravitino.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for Gravitino. |
+| lakehouse.gravitino.podDisruptionBudget.maxUnavailable | int | `0` | Maximum unavailable pods (integer or percent string; mutually exclusive with `minAvailable`). |
+| lakehouse.gravitino.podDisruptionBudget.minAvailable | int | `0` | Minimum available pods (integer or percent string; mutually exclusive with `maxUnavailable`). |
+| lakehouse.gravitino.podSecurityContext | object | `{ fsGroup: 1000 }` | Pod-level security context. The default `fsGroup` lets the non-root Gravitino user write its emptyDir config/log/data volumes. |
+| lakehouse.gravitino.port | int | `8090` | Gravitino main web server / health probe port (1–65535). |
+| lakehouse.gravitino.probes.liveness | object | `GET /api/health/live` on `port` (see `values.yaml`) | Liveness probe for the Gravitino main server. |
+| lakehouse.gravitino.probes.readiness | object | `GET /api/health/ready` on `port` (see `values.yaml`) | Readiness probe for the Gravitino main server. |
+| lakehouse.gravitino.replicas | int | `1` | Number of Gravitino replicas (1–16). |
+| lakehouse.gravitino.resources | object | `{}` (no requests or limits) | Gravitino CPU/memory requests and limits. |
+| lakehouse.gravitino.securityContext | object | see `values.yaml` | Container security context (non-root, read-only root filesystem, dropped capabilities). |
+| lakehouse.gravitino.service.annotations | object | `{}` | Annotations for the Gravitino Service, merged over `global.annotations`. |
+| lakehouse.gravitino.service.labels | object | `{}` | Extra labels for the Gravitino Service. |
+| lakehouse.gravitino.service.port | int | `8090` | Kubernetes Service port for the Gravitino main server. |
+| lakehouse.gravitino.service.type | string | `"ClusterIP"` | Kubernetes Service type (`ClusterIP`, `NodePort`, or `LoadBalancer`). |
 | objectBuckets | object | `{}` | Map of ObjectBucketClaim entries, keyed by an arbitrary bucket name. Each key renders an ObjectBucketClaim named `<release>-<key>`; see the Object Buckets section for the per-entry schema. |
 | pingsources | object | `{}` | Map of PingSource entries, keyed by source name. Each key renders a PingSource named `<release>-<key>-ping-source`. When `kafka.broker.enabled` is true, every PingSource sinks to the Kafka Broker and must omit `sink`; otherwise `sink` must reference a key in `services` (validated at render time). Per-entry fields: `schedule`, `timezone`, `data`, `contentType`, `ceOverrides.extensions` (custom extensions only, never `type`), and `sink`. |
 | postgres.backup.enabled | bool | `true` | Enable WAL archiving and scheduled backups. |
@@ -956,6 +1000,60 @@ Policies render into the release namespace (`metadata.namespace: <Release.Namesp
 
 The relevant values (`kyverno.enabled`, `kyverno.scaling.enabled`, `kyverno.scaling.apiVersion`, `kyverno.scaling.validationActions`) are listed in the generated values table above.
 
+## Apache Gravitino + Iceberg REST Catalog (Experimental)
+
+`lakehouse.gravitino.enabled: true` renders an Apache Gravitino `Deployment` (`apache/gravitino:2.0.0` by default), a `Service`, a server configuration `ConfigMap` (`<release>-gravitino-config`), a connection metadata `ConfigMap` (`<release>-gravitino-connection`), and an optional `PodDisruptionBudget`. The image runs the Gravitino main server on `port` (default `8090`) and the embedded Iceberg REST auxiliary service on `iceberg.port` (default `9001`). The REST endpoint is `http://<release>-gravitino.<namespace>.svc.<global.clusterDomain>:<iceberg.port>/iceberg`, exposed in the connection ConfigMap as `data.uri` along with `data.catalog` and `data.warehouse`.
+
+### Prerequisites
+
+*   An external PostgreSQL or MySQL database and credentials for Gravitino's own relational metastore (`metastore.jdbcUrl`, `metastore.userSecretRef`, `metastore.passwordSecretRef`). The chart does not create databases, users, or CNPG resources in this first cut.
+*   An external PostgreSQL or MySQL database and credentials for the Iceberg JDBC catalog backend (`iceberg.jdbc.url`, `iceberg.jdbc.userSecretRef`, `iceberg.jdbc.passwordSecretRef`). The chart requires PostgreSQL (`jdbc:postgresql://...`) or MySQL (`jdbc:mysql://...`) URLs so it can select the matching bundled JDBC driver.
+*   An existing `objectBuckets` entry for the S3 warehouse. `iceberg.warehouse.bucketRef` is required when enabled and must name a key in `objectBuckets`. The bucket's provisioner-created Secret supplies `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` through `secretKeyRef`; never put credentials in values or ConfigMaps.
+*   The provider/CRDs for `ObjectBucketClaim` if the referenced bucket is chart-managed.
+
+### Configuration and credential wiring
+
+```yaml
+objectBuckets:
+  lakehouse:
+    storageClassName: ceph-bucket
+    endpointURL: http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80
+    region: us-east-1
+
+lakehouse:
+  gravitino:
+    enabled: true
+    metastore:
+      jdbcUrl: jdbc:postgresql://postgresql.example:5432/gravitino
+      userSecretRef: { name: gravitino-metastore-jdbc, key: username }
+      passwordSecretRef: { name: gravitino-metastore-jdbc, key: password }
+    iceberg:
+      catalogName: lakehouse
+      jdbc:
+        url: jdbc:postgresql://postgresql.example:5432/gravitino_iceberg
+        userSecretRef: { name: gravitino-iceberg-jdbc, key: username }
+        passwordSecretRef: { name: gravitino-iceberg-jdbc, key: password }
+      warehouse:
+        bucketRef: lakehouse
+        path: warehouse          # optional; joined under s3://<bucketName>/
+        pathStyleAccess: true
+        # endpointURL and region optionally override the bucket entry
+```
+
+The server ConfigMap contains only non-secret Gravitino properties (`gravitino.conf`). Credentials are injected as environment variables via `secretKeyRef` and merged by the pinned image's `rewrite_gravitino_server_config.py` at startup. The connection ConfigMap publishes `uri`, `catalog`, and `warehouse`; it contains no credentials.
+
+The S3 warehouse derives the bucket name from the referenced `objectBuckets` entry (default `<release>-<bucket-key>`, or an explicit `bucketName`), the default URI `s3://<bucketName>/` (optionally joined with `warehouse.path`), plus the effective endpoint URL and region from `warehouse.endpointURL`/`warehouse.region` or the bucket entry. The chart maps the claim Secret's `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` to Gravitino's S3 settings and enables `s3-path-style-access` by default for RGW-compatible stores.
+
+Probes default to the upstream Gravitino health endpoints `GET /api/health/live` and `GET /api/health/ready` on the main server port. Container security defaults to non-root, read-only root filesystem, no privilege escalation, dropped capabilities, and a runtime-default seccomp profile; writable `/tmp` storage holds generated config, logs, and Gravitino working files.
+
+### Authentication and limitations
+
+*   **Iceberg REST authentication:** `iceberg.auth.enabled` / `iceberg.auth.existingSecret` are reserved in the values schema but **unsupported** in this first cut. Pinned Gravitino 2.0.0 has no Secret-backed client-auth property in `gravitino.conf` that can be wired cleanly via `secretKeyRef`, so setting them fails rendering with a clear error rather than embedding credentials. The Iceberg REST endpoint inherits Gravitino server authentication defaults; restrict exposure to trusted networks until server authentication support is added.
+*   **External metadata stores only:** neither the Gravitino metastore nor the Iceberg JDBC catalog is provisioned by the chart. No database/role creation or CNPG integration is included.
+*   **No service binding yet:** the connection ConfigMap is published for future consumers; binding services to it is tracked in issue #168 and is not part of this first cut.
+*   **Bucket credential lifecycle:** the `objectBuckets` claim Secret must exist before the Gravitino pod starts; pods remain in `CreateContainerConfigError` until the provisioner finishes creating it.
+*   **Storage drivers:** the chart passes the image's absolute `/opt/gravitino/jdbc-drivers`, `/opt/gravitino/iceberg-bundles`, `/opt/gravitino/iceberg-rest-server/libs`, and `/opt/gravitino/iceberg-rest-server/conf` directories on the classpath; custom drivers/bundles require an extended image.
+
 ## Migration from v0.1.x
 
 > For upgrades from 0.5.0 onward, use the [migration guide](../../../MIGRATION.md). The section below only covers the older v0.1.x -> v0.2.0 layout.
@@ -1036,6 +1134,7 @@ The [examples/](../../../examples/) directory contains reference implementations
 *   **dragonfly-cache** — Knative service with DragonflyDB caching, auth, TLS, and snapshots.
 *   **longrunning-websocket** — Websocket gateway as a standard Deployment workload with a ClientIP core Service, a PodDisruptionBudget, and a preStop drain delay.
 *   **object-bucket-notifications** — App-accessible Ceph RGW bucket with `envFrom` and named-env bindings, plus managed Kafka bucket notifications.
+*   **lakehouse-gravitino** — Optional Gravitino server with an external JDBC metastore/Iceberg catalog and a Ceph RGW S3 warehouse (placeholder Secret names only).
 
 ## CI/CD
 

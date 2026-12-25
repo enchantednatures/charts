@@ -1,0 +1,928 @@
+suite: lakehouse gravitino disabled defaults
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: renders nothing when lakehouse is omitted
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+        documentIndex: 0
+      - equal:
+          path: apiVersion
+          value: serving.knative.dev/v1
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: test-release-api
+        documentIndex: 0
+
+  - it: renders nothing when explicitly disabled, even with otherwise invalid values
+    set:
+      lakehouse.gravitino.enabled: false
+      lakehouse.gravitino.metastore.jdbcUrl: ""
+      lakehouse.gravitino.iceberg.warehouse.bucketRef: missing
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+        documentIndex: 0
+      - equal:
+          path: apiVersion
+          value: serving.knative.dev/v1
+        documentIndex: 0
+
+  - it: renders normally when disabled with malformed probes
+    set:
+      lakehouse.gravitino.enabled: false
+      lakehouse.gravitino.probes: not-a-map
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+        documentIndex: 0
+      - equal:
+          path: apiVersion
+          value: serving.knative.dev/v1
+        documentIndex: 0
+
+  - it: renders normally when disabled with a malformed probe entry
+    set:
+      lakehouse.gravitino.enabled: false
+      lakehouse.gravitino.probes.liveness: not-a-map
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+        documentIndex: 0
+      - equal:
+          path: apiVersion
+          value: serving.knative.dev/v1
+        documentIndex: 0
+
+---
+suite: lakehouse gravitino enabled resources
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  objectBuckets.lakehouse.storageClassName: ceph-bucket
+  objectBuckets.lakehouse.endpointURL: http://rgw.example:80
+  objectBuckets.lakehouse.region: us-east-1
+  lakehouse.gravitino.enabled: true
+  lakehouse.gravitino.metastore.jdbcUrl: jdbc:postgresql://metastore.example:5432/gravitino
+  lakehouse.gravitino.metastore.userSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.userSecretRef.key: username
+  lakehouse.gravitino.metastore.passwordSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.jdbc.url: jdbc:postgresql://iceberg.example:5432/iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.key: username
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.warehouse.bucketRef: lakehouse
+release:
+  name: test-release
+  namespace: test-ns
+
+# Render order with the values above:
+#   doc0 = Knative Service (api)
+#   doc1 = ObjectBucketClaim (test-release-lakehouse)
+#   doc2 = Deployment (test-release-gravitino)
+#   doc3 = Service (test-release-gravitino)
+#   doc4 = ConfigMap (test-release-gravitino-config)
+#   doc5 = ConfigMap (test-release-gravitino-connection)
+#   doc6 = PodDisruptionBudget (only when enabled)
+tests:
+  - it: renders the standard resources by default without a PDB
+    asserts:
+      - hasDocuments:
+          count: 6
+      - isKind:
+          of: Deployment
+        documentIndex: 2
+      - isKind:
+          of: Service
+        documentIndex: 3
+      - isKind:
+          of: ConfigMap
+        documentIndex: 4
+      - isKind:
+          of: ConfigMap
+        documentIndex: 5
+
+  - it: names the Deployment deterministically from fullname
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: apiVersion
+          value: apps/v1
+      - equal:
+          path: metadata.name
+          value: test-release-gravitino
+      - equal:
+          path: metadata.namespace
+          value: test-ns
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: lakehouse
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: test-release
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/instance"]
+          value: test-release
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: test-release
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: lakehouse
+
+  - it: honors fullnameOverride and nameOverride labels
+    set:
+      global.fullnameOverride: custom-app
+      global.nameOverride: custom-name
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-app-gravitino
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: custom-name
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: test-release
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: custom-name
+
+  - it: defaults image, replicas, ports, and pull policy
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: apache/gravitino:2.0.0
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 8090
+      - equal:
+          path: spec.template.spec.containers[0].ports[1].containerPort
+          value: 9001
+
+  - it: renders custom replicas, port, image, and resources
+    set:
+      lakehouse.gravitino.replicas: 3
+      lakehouse.gravitino.port: 9191
+      lakehouse.gravitino.iceberg.port: 9292
+      lakehouse.gravitino.image.repository: registry.example/gravitino
+      lakehouse.gravitino.image.tag: "2.0.0-custom"
+      lakehouse.gravitino.image.pullPolicy: Always
+      lakehouse.gravitino.resources.requests.cpu: "1"
+      lakehouse.gravitino.resources.limits.memory: "3Gi"
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example/gravitino:2.0.0-custom
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Always
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 9191
+      - equal:
+          path: spec.template.spec.containers[0].ports[1].containerPort
+          value: 9292
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.cpu
+          value: "1"
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: "3Gi"
+
+  - it: applies hardened security defaults and writable /tmp mount
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 1000
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 1000
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.seccompProfile.type
+          value: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop[0]
+          value: ALL
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: tmp
+            mountPath: /tmp
+
+  - it: uses the upstream health/readiness endpoints by default
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /api/health/live
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: 8090
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /api/health/ready
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          value: 8090
+
+  - it: defaults probe ports to a custom server port but allows overrides
+    set:
+      lakehouse.gravitino.port: 9191
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: 9191
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.port
+          value: 9191
+
+  - it: renders custom probes
+    set:
+      lakehouse.gravitino.probes.liveness.path: /custom/live
+      lakehouse.gravitino.probes.liveness.port: 9999
+      lakehouse.gravitino.probes.readiness.initialDelaySeconds: 3
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /custom/live
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.port
+          value: 9999
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.initialDelaySeconds
+          value: 3
+
+  - it: wires database credentials from Secrets via secretKeyRef without inlining them
+    documentIndex: 2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ENTITY_STORE_RELATIONAL_JDBC_URL
+            value: jdbc:postgresql://metastore.example:5432/gravitino
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ENTITY_STORE_RELATIONAL_JDBC_USER
+            valueFrom:
+              secretKeyRef:
+                name: gravitino-metastore
+                key: username
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ENTITY_STORE_RELATIONAL_JDBC_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: gravitino-metastore
+                key: password
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_JDBC_USER
+            valueFrom:
+              secretKeyRef:
+                name: gravitino-iceberg
+                key: username
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_JDBC_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: gravitino-iceberg
+                key: password
+
+  - it: rewrites config from /tmp/gravitino then runs from /opt/gravitino
+    documentIndex: 2
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].command[2]
+          pattern: '(?s)cd /tmp/gravitino\n\s*python3 /opt/gravitino/docker/rewrite_gravitino_server_config\.py\n.*?cd /opt/gravitino\n\s*exec /opt/gravitino/bin/gravitino\.sh run'
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_CONF_DIR
+            value: /tmp/gravitino/conf
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_LOG_DIR
+            value: /tmp/gravitino/logs
+
+  - it: uses absolute Iceberg REST classpath directories in the Deployment and ConfigMap
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_CLASSPATH
+            value: "/opt/gravitino/iceberg-rest-server/libs, /opt/gravitino/iceberg-rest-server/conf, /opt/gravitino/iceberg-bundles, /opt/gravitino/jdbc-drivers"
+        documentIndex: 2
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: '(?m)^gravitino\.iceberg-rest\.classpath = /opt/gravitino/iceberg-rest-server/libs, /opt/gravitino/iceberg-rest-server/conf, /opt/gravitino/iceberg-bundles, /opt/gravitino/jdbc-drivers$'
+        documentIndex: 4
+
+  - it: derives S3 warehouse endpoint, region, bucket, and claim Secret refs
+    documentIndex: 2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_WAREHOUSE
+            value: s3://test-release-lakehouse/
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_S3_ENDPOINT
+            value: http://rgw.example:80
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_S3_REGION
+            value: us-east-1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_S3_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: test-release-lakehouse
+                key: AWS_ACCESS_KEY_ID
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_S3_SECRET_KEY
+            valueFrom:
+              secretKeyRef:
+                name: test-release-lakehouse
+                key: AWS_SECRET_ACCESS_KEY
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_S3_PATH_STYLE_ACCESS
+            value: "true"
+
+  - it: joins warehouse.path under the derived bucket URI and honors overrides
+    set:
+      objectBuckets.lakehouse.bucketName: custom-bucket
+      lakehouse.gravitino.iceberg.warehouse.path: /tables/warehouse
+      lakehouse.gravitino.iceberg.warehouse.endpointURL: https://s3.example:443
+      lakehouse.gravitino.iceberg.warehouse.region: eu-west-1
+      lakehouse.gravitino.iceberg.warehouse.pathStyleAccess: false
+    documentIndex: 2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_WAREHOUSE
+            value: s3://custom-bucket/tables/warehouse
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_S3_ENDPOINT
+            value: https://s3.example:443
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_S3_REGION
+            value: eu-west-1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_S3_PATH_STYLE_ACCESS
+            value: "false"
+
+  - it: renders the resolved warehouse and overrides into the server config ConfigMap
+    set:
+      objectBuckets.lakehouse.bucketName: custom-bucket
+      lakehouse.gravitino.iceberg.warehouse.path: /tables/warehouse
+      lakehouse.gravitino.iceberg.warehouse.endpointURL: https://s3.example:443
+      lakehouse.gravitino.iceberg.warehouse.region: eu-west-1
+      lakehouse.gravitino.iceberg.warehouse.pathStyleAccess: false
+    documentIndex: 4
+    asserts:
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino.iceberg-rest.warehouse = s3://custom-bucket/tables/warehouse"
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino.iceberg-rest.s3-endpoint = https://s3.example:443"
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino.iceberg-rest.s3-region = eu-west-1"
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino.iceberg-rest.s3-path-style-access = false"
+
+  - it: uses the updated warehouse URI in the connection ConfigMap
+    set:
+      objectBuckets.lakehouse.bucketName: custom-bucket
+      lakehouse.gravitino.iceberg.warehouse.path: tables
+    documentIndex: 5
+    asserts:
+      - equal:
+          path: data.warehouse
+          value: s3://custom-bucket/tables
+
+  - it: derives MySQL JDBC driver from MySQL URLs
+    set:
+      lakehouse.gravitino.metastore.jdbcUrl: jdbc:mysql://metadata.example:3306/gravitino
+      lakehouse.gravitino.iceberg.jdbc.url: jdbc:mysql://metadata.example:3306/iceberg
+    documentIndex: 2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ENTITY_STORE_RELATIONAL_JDBC_DRIVER
+            value: com.mysql.cj.jdbc.Driver
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GRAVITINO_ICEBERG_REST_JDBC_DRIVER
+            value: com.mysql.cj.jdbc.Driver
+
+  - it: renders the Gravitino Service with labels and annotations
+    set:
+      lakehouse.gravitino.service.type: LoadBalancer
+      lakehouse.gravitino.service.port: 8088
+      lakehouse.gravitino.service.annotations.lb-timeout: "3600"
+      lakehouse.gravitino.service.labels.custom: service-label
+      global.labels.team: platform
+      global.annotations.owner: data
+    documentIndex: 3
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-gravitino
+      - equal:
+          path: metadata.namespace
+          value: test-ns
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: lakehouse
+      - equal:
+          path: metadata.labels.custom
+          value: service-label
+      - equal:
+          path: metadata.labels.team
+          value: platform
+      - equal:
+          path: metadata.annotations["lb-timeout"]
+          value: "3600"
+      - equal:
+          path: metadata.annotations.owner
+          value: data
+      - equal:
+          path: spec.type
+          value: LoadBalancer
+      - equal:
+          path: spec.selector["app.kubernetes.io/name"]
+          value: test-release
+      - equal:
+          path: spec.ports[0].name
+          value: http
+      - equal:
+          path: spec.ports[0].port
+          value: 8088
+      - equal:
+          path: spec.ports[0].targetPort
+          value: 8090
+      - equal:
+          path: spec.ports[1].name
+          value: iceberg
+      - equal:
+          path: spec.ports[1].port
+          value: 9001
+      - equal:
+          path: spec.ports[1].targetPort
+          value: 9001
+
+  - it: renders the server config ConfigMap with non-secret values only
+    documentIndex: 4
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-gravitino-config
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: lakehouse
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino\\.server\\.webserver\\.httpPort = 8090"
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino\\.entity\\.store\\.relational\\.jdbcUrl = jdbc:postgresql://metastore.example:5432/gravitino"
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino\\.iceberg-rest\\.httpPort = 9001"
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino\\.iceberg-rest\\.catalog-backend = jdbc"
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino\\.iceberg-rest\\.catalog-backend-name = lakehouse"
+      - matchRegex:
+          path: data["gravitino.conf"]
+          pattern: "gravitino\\.iceberg-rest\\.warehouse = s3://test-release-lakehouse/"
+      - notMatchRegex:
+          path: data["gravitino.conf"]
+          pattern: "jdbcPassword|jdbc-password|s3-secret-access-key|s3-access-key-id"
+
+  - it: renders the connection ConfigMap with uri, catalog, and warehouse
+    set:
+      global.clusterDomain: example.internal
+    documentIndex: 5
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-gravitino-connection
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: lakehouse
+      - equal:
+          path: data.uri
+          value: "http://test-release-gravitino.test-ns.svc.example.internal:9001/iceberg"
+      - equal:
+          path: data.catalog
+          value: lakehouse
+      - equal:
+          path: data.warehouse
+          value: s3://test-release-lakehouse/
+      - notExists:
+          path: data.authSecretName
+      - notExists:
+          path: data.authSecretKey
+
+  - it: applies global labels and annotations to all Gravitino resources
+    set:
+      global.labels.team: platform
+      global.annotations.owner: data
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: metadata.labels.team
+          value: platform
+      - equal:
+          path: metadata.annotations.owner
+          value: data
+
+  - it: annotates the pod template with a stable config checksum
+    documentIndex: 2
+    asserts:
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          pattern: "^[0-9a-f]{64}$"
+      - equal:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          value: 4441fa1ae30564283907296ce4f774537c4095baf161d4872a551bfed85f044b
+
+  - it: changes the pod template config checksum when a ConfigMap-only value changes
+    set:
+      lakehouse.gravitino.iceberg.catalogName: alternate-catalog
+    documentIndex: 2
+    asserts:
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          pattern: "^[0-9a-f]{64}$"
+      - equal:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          value: a6e1c2bd0cc440338f521128853ca3216a7830edd5e16b85ed4e675e00139023
+      - notEqual:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          value: 4441fa1ae30564283907296ce4f774537c4095baf161d4872a551bfed85f044b
+
+  - it: keeps Deployment metadata annotations alongside the pod config checksum
+    set:
+      global.annotations.owner: data
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: metadata.annotations.owner
+          value: data
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          pattern: "^[0-9a-f]{64}$"
+
+  - it: renders an optional PodDisruptionBudget with minAvailable
+    set:
+      lakehouse.gravitino.replicas: 3
+      lakehouse.gravitino.podDisruptionBudget.enabled: true
+      lakehouse.gravitino.podDisruptionBudget.minAvailable: 2
+    asserts:
+      - hasDocuments:
+          count: 7
+      - isKind:
+          of: PodDisruptionBudget
+        documentIndex: 6
+      - equal:
+          path: metadata.name
+          value: test-release-gravitino
+        documentIndex: 6
+      - equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/name"]
+          value: test-release
+        documentIndex: 6
+      - equal:
+          path: spec.minAvailable
+          value: 2
+        documentIndex: 6
+
+  - it: renders an optional PodDisruptionBudget with maxUnavailable
+    set:
+      lakehouse.gravitino.podDisruptionBudget.enabled: true
+      lakehouse.gravitino.podDisruptionBudget.maxUnavailable: 1
+    asserts:
+      - hasDocuments:
+          count: 7
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+        documentIndex: 6
+      - notExists:
+          path: spec.minAvailable
+        documentIndex: 6
+
+  - it: renders a percentage PodDisruptionBudget maxUnavailable
+    set:
+      lakehouse.gravitino.podDisruptionBudget.enabled: true
+      lakehouse.gravitino.podDisruptionBudget.maxUnavailable: "50%"
+    asserts:
+      - hasDocuments:
+          count: 7
+      - equal:
+          path: spec.maxUnavailable
+          value: "50%"
+        documentIndex: 6
+
+---
+suite: lakehouse gravitino validation
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  objectBuckets.lakehouse.storageClassName: ceph-bucket
+  objectBuckets.lakehouse.endpointURL: http://rgw.example:80
+  objectBuckets.lakehouse.region: us-east-1
+  lakehouse.gravitino.enabled: true
+  lakehouse.gravitino.metastore.jdbcUrl: jdbc:postgresql://metastore.example:5432/gravitino
+  lakehouse.gravitino.metastore.userSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.userSecretRef.key: username
+  lakehouse.gravitino.metastore.passwordSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.jdbc.url: jdbc:postgresql://iceberg.example:5432/iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.key: username
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.warehouse.bucketRef: lakehouse
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: fails when image repository is empty
+    set:
+      lakehouse.gravitino.image.repository: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.image.repository is required when lakehouse.gravitino.enabled=true"
+
+  - it: fails when image tag is empty
+    set:
+      lakehouse.gravitino.image.tag: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.image.tag is required when lakehouse.gravitino.enabled=true"
+
+  - it: fails when image tag is latest
+    set:
+      lakehouse.gravitino.image.tag: "latest"
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.image.tag must pin a concrete Gravitino release, not latest"
+
+  - it: fails when image pullPolicy is invalid
+    set:
+      lakehouse.gravitino.image.pullPolicy: Sometimes
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.image.pullPolicy must be one of Always, IfNotPresent, Never (got Sometimes)"
+
+  - it: fails when replicas is below 1
+    set:
+      lakehouse.gravitino.replicas: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.replicas must be >= 1 and <= 16 (got 0)"
+
+  - it: fails when replicas is above 16
+    set:
+      lakehouse.gravitino.replicas: 17
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.replicas must be >= 1 and <= 16 (got 17)"
+
+  - it: fails when port is outside 1-65535
+    set:
+      lakehouse.gravitino.port: 65536
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.port must be between 1 and 65535 (got 65536)"
+
+  - it: fails when iceberg port is outside 1-65535
+    set:
+      lakehouse.gravitino.iceberg.port: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.iceberg.port must be between 1 and 65535 (got 0)"
+
+  - it: fails when resources is not a map
+    set:
+      lakehouse.gravitino.resources: bad
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.resources must be a map"
+
+  - it: fails when service type is invalid
+    set:
+      lakehouse.gravitino.service.type: ExternalName
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.service.type must be one of ClusterIP, NodePort, LoadBalancer (got ExternalName)"
+
+  - it: fails when service port is outside 1-65535
+    set:
+      lakehouse.gravitino.service.port: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.service.port must be between 1 and 65535 (got 0)"
+
+  - it: fails when probes is not a map
+    set:
+      lakehouse.gravitino.probes: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.probes must be a map"
+
+  - it: fails when a probe entry is not a map
+    set:
+      lakehouse.gravitino.probes.liveness: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.probes.liveness must be a map"
+
+  - it: fails when a probe path is invalid
+    set:
+      lakehouse.gravitino.probes.liveness.path: health/live
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.probes.liveness.path must start with /"
+
+  - it: fails when a probe port is outside 1-65535
+    set:
+      lakehouse.gravitino.probes.readiness.port: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.probes.readiness.port must be between 1 and 65535 (got 0)"
+
+  - it: fails when metastore jdbcUrl is missing
+    set:
+      lakehouse.gravitino.metastore.jdbcUrl: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.metastore.jdbcUrl is required when lakehouse.gravitino.enabled=true"
+
+  - it: fails when metastore jdbcUrl has an unsupported scheme
+    set:
+      lakehouse.gravitino.metastore.jdbcUrl: jdbc:h2:mem:test
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.metastore.jdbcUrl must be a PostgreSQL or MySQL JDBC URL (got jdbc:h2:mem:test)"
+
+  - it: fails when metastore user secret name is missing
+    set:
+      lakehouse.gravitino.metastore.userSecretRef.name: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.metastore.userSecretRef.name is required when lakehouse.gravitino.enabled=true"
+
+  - it: fails when metastore user secret key is missing
+    set:
+      lakehouse.gravitino.metastore.userSecretRef.key: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.metastore.userSecretRef.key is required when lakehouse.gravitino.enabled=true"
+
+  - it: fails when metastore password secret name is invalid
+    set:
+      lakehouse.gravitino.metastore.passwordSecretRef.name: Bad_Secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.metastore.passwordSecretRef.name must be a valid Kubernetes Secret name (got Bad_Secret)"
+
+  - it: fails when iceberg jdbc url is missing
+    set:
+      lakehouse.gravitino.iceberg.jdbc.url: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.iceberg.jdbc.url is required when lakehouse.gravitino.enabled=true"
+
+  - it: fails when iceberg jdbc password secret key is invalid
+    set:
+      lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.key: "bad key"
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.key must be a valid Secret key (got bad key)"
+
+  - it: fails when iceberg warehouse bucketRef is missing
+    set:
+      lakehouse.gravitino.iceberg.warehouse.bucketRef: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.iceberg.warehouse.bucketRef is required when lakehouse.gravitino.enabled=true"
+
+  - it: fails when iceberg warehouse bucketRef does not exist
+    set:
+      lakehouse.gravitino.iceberg.warehouse.bucketRef: missing
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.iceberg.warehouse.bucketRef references 'missing' which does not exist in objectBuckets"
+
+  - it: fails when iceberg auth is enabled (unsupported in this first cut)
+    set:
+      lakehouse.gravitino.iceberg.auth.enabled: true
+      lakehouse.gravitino.iceberg.auth.existingSecret.name: iceberg-auth
+      lakehouse.gravitino.iceberg.auth.existingSecret.key: token
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.iceberg.auth is not supported with the pinned Gravitino 2.0.0 chart wiring — the Iceberg REST endpoint inherits the Gravitino server authenticators and has no Secret-backed client auth configuration; remove iceberg.auth or leave it disabled"
+
+  - it: fails when PDB minAvailable and maxUnavailable are both set
+    set:
+      lakehouse.gravitino.podDisruptionBudget.enabled: true
+      lakehouse.gravitino.podDisruptionBudget.minAvailable: 1
+      lakehouse.gravitino.podDisruptionBudget.maxUnavailable: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.podDisruptionBudget: minAvailable and maxUnavailable are mutually exclusive — set one of them to 0"
+
+  - it: fails when PDB is enabled without a value
+    set:
+      lakehouse.gravitino.podDisruptionBudget.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.podDisruptionBudget: exactly one of minAvailable or maxUnavailable must be set when enabled"
+
+  - it: fails when PDB minAvailable exceeds replicas
+    set:
+      lakehouse.gravitino.replicas: 1
+      lakehouse.gravitino.podDisruptionBudget.enabled: true
+      lakehouse.gravitino.podDisruptionBudget.minAvailable: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.podDisruptionBudget.minAvailable (2) must be <= lakehouse.gravitino.replicas (1)"

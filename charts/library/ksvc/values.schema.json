@@ -810,6 +810,9 @@
         }
       }
     },
+    "lakehouse": {
+      "$ref": "#/$defs/lakehouse"
+    },
     "kyverno": {
       "type": "object",
       "additionalProperties": false,
@@ -1803,6 +1806,248 @@
               }
             }
           }
+        }
+      }
+    },
+    "lakehouse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gravitino": {
+          "$ref": "#/$defs/gravitinoEntry"
+        }
+      }
+    },
+    "gravitinoEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "const": "latest"
+              }
+            },
+            "pullPolicy": {
+              "type": "string",
+              "enum": [
+                "Always",
+                "IfNotPresent",
+                "Never"
+              ]
+            }
+          }
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "ClusterIP",
+                "NodePort",
+                "LoadBalancer"
+              ]
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "labels": {
+              "type": "object"
+            }
+          }
+        },
+        "podDisruptionBudget": {
+          "$ref": "#/$defs/podDisruptionBudget"
+        },
+        "securityContext": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "runAsNonRoot": {
+              "type": "boolean"
+            },
+            "runAsUser": {
+              "type": "integer"
+            },
+            "readOnlyRootFilesystem": {
+              "type": "boolean"
+            },
+            "allowPrivilegeEscalation": {
+              "type": "boolean"
+            },
+            "seccompProfile": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "RuntimeDefault",
+                    "Localhost",
+                    "Unconfined"
+                  ]
+                },
+                "localhostProfile": {
+                  "type": "string"
+                }
+              }
+            },
+            "capabilities": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "drop": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "add": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "podSecurityContext": {
+          "type": "object"
+        },
+        "probes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "liveness": {
+              "$ref": "#/$defs/probe"
+            },
+            "readiness": {
+              "$ref": "#/$defs/probe"
+            }
+          }
+        },
+        "metastore": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "jdbcUrl": {
+              "type": "string"
+            },
+            "userSecretRef": {
+              "$ref": "#/$defs/secretKeyRef"
+            },
+            "passwordSecretRef": {
+              "$ref": "#/$defs/secretKeyRef"
+            }
+          }
+        },
+        "iceberg": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "catalogName": {
+              "type": "string",
+              "minLength": 1
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "jdbc": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "userSecretRef": {
+                  "$ref": "#/$defs/secretKeyRef"
+                },
+                "passwordSecretRef": {
+                  "$ref": "#/$defs/secretKeyRef"
+                }
+              }
+            },
+            "warehouse": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "bucketRef": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "region": {
+                  "type": "string"
+                },
+                "pathStyleAccess": {
+                  "type": "boolean"
+                },
+                "endpointURL": {
+                  "type": "string"
+                }
+              }
+            },
+            "auth": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "existingSecret": {
+                  "$ref": "#/$defs/secretKeyRef"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "secretKeyRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
         }
       }
     },

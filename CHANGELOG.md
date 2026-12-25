@@ -10,6 +10,38 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.1.0] - 2026-12-23
+
+### Added
+
+- **Experimental:** optional `lakehouse.gravitino` component that deploys Apache
+  Gravitino `2.0.0` with an embedded Iceberg REST catalog. Disabled by default;
+  enabled renders a Deployment, Service, server configuration ConfigMap
+  (`<release>-gravitino-config`), connection ConfigMap
+  (`<release>-gravitino-connection` with `uri`, `catalog`, and `warehouse`),
+  and an optional PodDisruptionBudget, all using chart labels/annotations,
+  hardened security defaults, upstream health probes, and deterministic names.
+- `lakehouse.gravitino` values, schema coverage, render-time validators, unit
+  tests, and the `examples/lakehouse-gravitino` reference example. The S3
+  warehouse reuses an existing `objectBuckets.<key>` entry via `bucketRef`,
+  deriving bucket name, endpoint URL, region, warehouse URI, and claim-named
+  `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` references, with optional
+  `path`, `endpointURL`, `region`, and `pathStyleAccess` overrides.
+- Render-time validation for Gravitino image/tag/pins, replicas, ports,
+  resources, probes, service settings, PDB exclusivity/bounds, external
+  metastore and Iceberg JDBC URLs with Secret references, and the referenced
+  warehouse bucket.
+
+### Notes
+
+- The first cut keeps Gravitino's metastore and Iceberg JDBC catalog external;
+  it does not provision CNPG databases/roles and does not implement service
+  binding (issue #168). `iceberg.auth` is reserved but rejected with a clear
+  validation error because pinned Gravitino `2.0.0` has no clean
+  Secret-backed Iceberg REST client-auth configuration.
+- Credentials are never rendered into ConfigMaps or examples; they are wired
+  through `secretKeyRef` environment variables and the claim Secret.
+
 ## [2.0.0] - 2026-11-22
 
 ### Added

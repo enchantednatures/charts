@@ -137,6 +137,25 @@ notification exists. Used to decide whether to render Kafka topic resources.
 {{- printf "%s-dragonfly" (include "ksvc.fullname" .) }}
 {{- end }}
 
+{{/*
+Truncate the base fullname before appending each fixed Gravitino suffix so
+long release names keep the suffix and stay distinct within the 63-char limit.
+*/}}
+{{- define "ksvc.gravitinoName" -}}
+{{- $base := include "ksvc.fullname" . | replace "_" "-" | trunc 53 | trimSuffix "-" -}}
+{{- printf "%s-gravitino" $base }}
+{{- end }}
+
+{{- define "ksvc.gravitinoConfigName" -}}
+{{- $base := include "ksvc.fullname" . | replace "_" "-" | trunc 46 | trimSuffix "-" -}}
+{{- printf "%s-gravitino-config" $base }}
+{{- end }}
+
+{{- define "ksvc.gravitinoConnectionName" -}}
+{{- $base := include "ksvc.fullname" . | replace "_" "-" | trunc 42 | trimSuffix "-" -}}
+{{- printf "%s-gravitino-connection" $base }}
+{{- end }}
+
 {{- define "ksvc.postgresBackupStoreName" -}}
 {{- printf "%s-postgres-backup-store" (include "ksvc.fullname" .) }}
 {{- end }}

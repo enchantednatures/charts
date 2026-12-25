@@ -1,0 +1,86 @@
+suite: lakehouse gravitino long name truncation
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  objectBuckets.lakehouse.storageClassName: ceph-bucket
+  objectBuckets.lakehouse.endpointURL: http://rgw.example:80
+  objectBuckets.lakehouse.region: us-east-1
+  lakehouse.gravitino.enabled: true
+  lakehouse.gravitino.metastore.jdbcUrl: jdbc:postgresql://metastore.example:5432/gravitino
+  lakehouse.gravitino.metastore.userSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.userSecretRef.key: username
+  lakehouse.gravitino.metastore.passwordSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.jdbc.url: jdbc:postgresql://iceberg.example:5432/iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.key: username
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.warehouse.bucketRef: lakehouse
+  lakehouse.gravitino.podDisruptionBudget.enabled: true
+  lakehouse.gravitino.podDisruptionBudget.minAvailable: 1
+release:
+  name: long-release-name-for-gravitino-collision-checks-1234
+  namespace: test-ns
+
+# Render order with the values above:
+#   doc0 = Knative Service (api)
+#   doc1 = ObjectBucketClaim
+#   doc2 = Deployment
+#   doc3 = Service
+#   doc4 = ConfigMap (server config)
+#   doc5 = ConfigMap (connection)
+#   doc6 = PodDisruptionBudget
+tests:
+  - it: preserves each suffix and keeps long release names within 63 characters
+    asserts:
+      - hasDocuments:
+          count: 7
+      - equal:
+          path: metadata.name
+          value: long-release-name-for-gravitino-collision-checks-1234-gravitino
+        documentIndex: 2
+      - equal:
+          path: metadata.name
+          value: long-release-name-for-gravitino-collision-checks-1234-gravitino
+        documentIndex: 3
+      - equal:
+          path: metadata.name
+          value: long-release-name-for-gravitino-collision-chec-gravitino-config
+        documentIndex: 4
+      - equal:
+          path: metadata.name
+          value: long-release-name-for-gravitino-collision-gravitino-connection
+        documentIndex: 5
+      - equal:
+          path: metadata.name
+          value: long-release-name-for-gravitino-collision-checks-1234-gravitino
+        documentIndex: 6
+
+  - it: preserves each suffix and stays distinct with a long fullnameOverride
+    set:
+      global.fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - hasDocuments:
+          count: 7
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-gravitino
+        documentIndex: 2
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-gravitino
+        documentIndex: 3
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-gravitino-config
+        documentIndex: 4
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-gravitino-connection
+        documentIndex: 5
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-gravitino
+        documentIndex: 6

@@ -171,6 +171,24 @@ merged. We must apply defaults explicitly before rendering.
   {{- end }}
 
   {{/* ============================================================ */}}
+  {{/* Apache Gravitino + Iceberg REST Catalog (opt-in)            */}}
+  {{/* ============================================================ */}}
+  {{- if and .Values.lakehouse (kindIs "map" .Values.lakehouse.gravitino) .Values.lakehouse.gravitino.enabled }}
+---
+  {{- include "ksvc.class.gravitinoDeployment" . | nindent 0 }}
+---
+  {{- include "ksvc.class.gravitinoService" . | nindent 0 }}
+---
+  {{- include "ksvc.class.gravitinoConfigMap" . | nindent 0 }}
+---
+  {{- include "ksvc.class.gravitinoConnectionMap" . | nindent 0 }}
+    {{- if .Values.lakehouse.gravitino.podDisruptionBudget.enabled }}
+---
+  {{- include "ksvc.class.gravitinoPdb" . | nindent 0 }}
+    {{- end }}
+  {{- end }}
+
+  {{/* ============================================================ */}}
   {{/* Kyverno Admission Policies (opt-in)                         */}}
   {{/* ============================================================ */}}
   {{- if and .Values.kyverno .Values.kyverno.enabled .Values.kyverno.scaling .Values.kyverno.scaling.enabled }}
@@ -679,6 +697,81 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   -}}
   {{- $df := .Values.dragonfly | default dict -}}
   {{- $_ := set .Values "dragonfly" (mustMergeOverwrite $dfDefaults $df) -}}
+
+  {{/* --- lakehouse defaults --- */}}
+  {{- $lakehouseRaw := .Values.lakehouse | default dict -}}
+  {{- if not (kindIs "map" $lakehouseRaw) -}}
+    {{- $lakehouseRaw = dict -}}
+  {{- end -}}
+  {{- $gravitinoRaw := dict -}}
+  {{- $rawGravitino := index $lakehouseRaw "gravitino" -}}
+  {{- if kindIs "map" $rawGravitino -}}
+    {{- $gravitinoRaw = $rawGravitino -}}
+  {{- end -}}
+  {{- $probesRaw := dict -}}
+  {{- $rawProbes := index $gravitinoRaw "probes" -}}
+  {{- if kindIs "map" $rawProbes -}}
+    {{- $probesRaw = $rawProbes -}}
+  {{- end -}}
+  {{- $lakehouseDefaults := dict
+    "gravitino" (dict
+      "enabled" false
+      "image" (dict "repository" "apache/gravitino" "tag" "2.0.0" "pullPolicy" "IfNotPresent")
+      "replicas" 1
+      "port" 8090
+      "resources" (dict)
+      "service" (dict "type" "ClusterIP" "port" 8090 "annotations" (dict) "labels" (dict))
+      "podDisruptionBudget" (dict "enabled" false "minAvailable" 0 "maxUnavailable" 0)
+      "securityContext" (dict
+        "runAsNonRoot" true
+        "runAsUser" 1000
+        "readOnlyRootFilesystem" true
+        "allowPrivilegeEscalation" false
+        "seccompProfile" (dict "type" "RuntimeDefault")
+        "capabilities" (dict "drop" (list "ALL"))
+      )
+      "podSecurityContext" (dict "fsGroup" 1000)
+      "probes" (dict
+        "liveness" (dict "path" "/api/health/live" "port" 8090 "initialDelaySeconds" 20 "periodSeconds" 10 "timeoutSeconds" 5 "failureThreshold" 3)
+        "readiness" (dict "path" "/api/health/ready" "port" 8090 "initialDelaySeconds" 20 "periodSeconds" 10 "timeoutSeconds" 5 "failureThreshold" 3)
+      )
+      "metastore" (dict
+        "jdbcUrl" ""
+        "userSecretRef" (dict "name" "" "key" "")
+        "passwordSecretRef" (dict "name" "" "key" "")
+      )
+      "iceberg" (dict
+        "catalogName" "lakehouse"
+        "port" 9001
+        "jdbc" (dict
+          "url" ""
+          "userSecretRef" (dict "name" "" "key" "")
+          "passwordSecretRef" (dict "name" "" "key" "")
+        )
+        "warehouse" (dict "bucketRef" "" "path" "" "region" "" "pathStyleAccess" true "endpointURL" "")
+        "auth" (dict "enabled" false "existingSecret" (dict "name" "" "key" ""))
+      )
+    )
+  -}}
+  {{- $lakehouse := mustMergeOverwrite (deepCopy $lakehouseDefaults) $lakehouseRaw -}}
+  {{- $gravitino := $lakehouse.gravitino -}}
+  {{- if kindIs "map" $gravitino -}}
+    {{- $gravitinoProbes := index $gravitino "probes" -}}
+    {{- if kindIs "map" $gravitinoProbes -}}
+      {{- range $probeName := list "liveness" "readiness" -}}
+        {{- $rawProbe := index $probesRaw $probeName -}}
+        {{- if or (not $rawProbe) (kindIs "map" $rawProbe) -}}
+          {{- if not (and (kindIs "map" $rawProbe) (hasKey $rawProbe "port")) -}}
+            {{- $probe := index $gravitinoProbes $probeName -}}
+            {{- if kindIs "map" $probe -}}
+              {{- $_ := set $probe "port" (int $gravitino.port) -}}
+            {{- end -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $_ := set .Values "lakehouse" $lakehouse -}}
 
   {{/* --- kyverno defaults --- */}}
   {{- $kyvernoDefaults := dict
