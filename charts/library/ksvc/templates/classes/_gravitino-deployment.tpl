@@ -32,6 +32,8 @@ spec:
     metadata:
       labels:
         {{- include "ksvc.gravitinoLabels" . | nindent 8 }}
+      annotations:
+        checksum/gravitino-config: {{ include "ksvc.class.gravitinoConfigMap" . | sha256sum }}
     spec:
       {{- with $g.podSecurityContext }}
       securityContext:

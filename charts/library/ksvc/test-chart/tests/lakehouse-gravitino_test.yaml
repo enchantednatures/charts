@@ -611,6 +611,43 @@ tests:
           path: metadata.annotations.owner
           value: data
 
+  - it: annotates the pod template with a stable config checksum
+    documentIndex: 2
+    asserts:
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          pattern: "^[0-9a-f]{64}$"
+      - equal:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          value: 4441fa1ae30564283907296ce4f774537c4095baf161d4872a551bfed85f044b
+
+  - it: changes the pod template config checksum when a ConfigMap-only value changes
+    set:
+      lakehouse.gravitino.iceberg.catalogName: alternate-catalog
+    documentIndex: 2
+    asserts:
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          pattern: "^[0-9a-f]{64}$"
+      - equal:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          value: a6e1c2bd0cc440338f521128853ca3216a7830edd5e16b85ed4e675e00139023
+      - notEqual:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          value: 4441fa1ae30564283907296ce4f774537c4095baf161d4872a551bfed85f044b
+
+  - it: keeps Deployment metadata annotations alongside the pod config checksum
+    set:
+      global.annotations.owner: data
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: metadata.annotations.owner
+          value: data
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/gravitino-config"]
+          pattern: "^[0-9a-f]{64}$"
+
   - it: renders an optional PodDisruptionBudget with minAvailable
     set:
       lakehouse.gravitino.replicas: 3
