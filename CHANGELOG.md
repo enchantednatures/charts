@@ -10,6 +10,35 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.1.0] - 2026-12-23
+
+### Added
+
+- `kafka.topics` declares chart-managed publish topics for managed Strimzi and
+  Redpanda clusters. Each entry accepts optional `topic` (defaults to the map
+  key), `partitions` (defaults to `kafka.cluster.topics.partitions`), and
+  `replicationFactor` (defaults to and clamps against the existing
+  `ksvc.kafkaTopicReplicationFactor` rules). With
+  `kafka.cluster.topics.create: true`, the chart renders one
+  `KafkaTopic`/`Topic` per distinct source, enabled bucket-notification, and
+  publish topic. With `kafka.cluster.topics.create: false`, no topic CRs render
+  and the publish topics must already exist.
+- Managed SCRAM users receive deduplicated `Write` and `Describe` ACLs for
+  `kafka.topics` publish topics. Source topics keep their existing ACLs, and a
+  topic that is both a source and a publish target emits one ACL entry with the
+  union of operations. Consumer-group ACLs are unchanged.
+- Validation rejects invalid `kafka.topics` map keys, raw topic names longer
+  than 249 characters, provider-specific topic names (including Strimzi names
+  with characters outside Kafka's allowed set or reserved `.`/`..` names),
+  non-integer or out-of-range partition/replication values, Strimzi
+  replication factors below the cluster's effective `min.insync.replicas`
+  (including an explicit `kafka.cluster.strimzi.extraSpec.kafka.config["min.insync.replicas"]`
+  override), duplicate publish topic declarations, and metadata-name collisions
+  with derived source or bucket-notification topics. Provider auto-create
+  overrides remain rejected while `kafka.cluster.topics.create: true`.
+- Added the `examples/kafka-publish-topics` example showing a service consuming
+  `incoming-events` and publishing to a distinct `outgoing-events` topic.
+
 ## [2.0.0] - 2026-11-22
 
 ### Added

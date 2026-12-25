@@ -228,6 +228,46 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "Additional properties are not allowed",
     ),
     (
+        "invalid kafka publish topic map key",
+        mutate(["kafka", "topics", "Bad_Key"], {}),
+        "does not match",
+    ),
+    (
+        "unknown kafka publish topic field",
+        mutate(["kafka", "topics", "outgoing"], {"unexpected": True}),
+        "Additional properties are not allowed",
+    ),
+    (
+        "kafka publish topic partitions below minimum",
+        mutate(["kafka", "topics", "outgoing"], {"partitions": 0}),
+        "is less than the minimum of 1",
+    ),
+    (
+        "kafka publish topic replicationFactor below minimum",
+        mutate(["kafka", "topics", "outgoing"], {"replicationFactor": 0}),
+        "is less than the minimum of 1",
+    ),
+    (
+        "kafka publish topic replicationFactor above maximum",
+        mutate(["kafka", "topics", "outgoing"], {"replicationFactor": 17}),
+        "is greater than the maximum of 16",
+    ),
+    (
+        "kafka publish topic name must be a string",
+        mutate(["kafka", "topics", "outgoing"], {"topic": 42}),
+        "is not of type 'string'",
+    ),
+    (
+        "kafka publish topic longer than 249 characters",
+        mutate(["kafka", "topics", "outgoing"], {"topic": "a" * 250}),
+        "is too long",
+    ),
+    (
+        "kafka publish topic entry must be an object",
+        mutate(["kafka", "topics", "outgoing"], "invalid-entry"),
+        "is not of type 'object'",
+    ),
+    (
         "unknown redpanda cluster field",
         mutate(["kafka", "cluster", "redpanda", "unexpected"], True),
         "Additional properties are not allowed",
@@ -342,6 +382,21 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
     (
         "kafka source without topic (defaults to events)",
         mutate(["kafka", "sources", "events"], {"sink": "api"}),
+    ),
+    (
+        "kafka publish topic entry",
+        mutate(
+            ["kafka", "topics", "outgoing"],
+            {"topic": "outgoing-events", "partitions": 6, "replicationFactor": 2},
+        ),
+    ),
+    (
+        "kafka publish topic entry with explicit empty topic",
+        mutate(["kafka", "topics", "outgoing"], {"topic": ""}),
+    ),
+    (
+        "kafka publish topic of exactly 249 characters",
+        mutate(["kafka", "topics", "outgoing"], {"topic": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}),
     ),
     (
         "object bucket application binding",

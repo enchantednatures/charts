@@ -122,11 +122,36 @@ notification exists. Used to decide whether to render Kafka topic resources.
 {{- $found := false -}}
 {{- range $bucketKey, $bucket := .Values.objectBuckets -}}
 {{- $notifications := $bucket.notifications | default dict -}}
+{{- if kindIs "map" $notifications -}}
 {{- range $eventKey, $notification := $notifications -}}
-{{- if $notification.enabled -}}{{- $found = true -}}{{- end -}}
+{{- if and (kindIs "map" $notification) $notification.enabled -}}{{- $found = true -}}{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if $found -}}true{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.collectObjectBucketNotificationTopics — add every enabled bucket
+notification topic to the passed-in "topics" dict. Used by managed topic
+rendering and Kafka user ACLs so notification topics share the same
+deduplication and publish-topic operation union.
+Expects context: dict with "root" and "topics".
+*/}}
+{{- define "ksvc.collectObjectBucketNotificationTopics" -}}
+{{- $root := .root -}}
+{{- $topics := .topics -}}
+{{- range $bucketKey, $bucket := $root.Values.objectBuckets -}}
+{{- $notifications := $bucket.notifications | default dict -}}
+{{- if kindIs "map" $notifications -}}
+{{- range $eventKey, $notification := $notifications -}}
+{{- if and (kindIs "map" $notification) $notification.enabled -}}
+{{- $topicName := include "ksvc.objectBucketNotificationTopicName" (dict "root" $root "bucketKey" $bucketKey "eventKey" $eventKey) -}}
+{{- $_ := set $topics $topicName true -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end }}
 
 {{- define "ksvc.postgresName" -}}
@@ -258,7 +283,61 @@ notification exists. Used to decide whether to render Kafka topic resources.
 {{- end -}}
 {{- end }}
 
+{{/*
+ksvc.kafkaTopicReplicationFactorFor — Resolve a per-topic replicationFactor
+override, defaulting to and clamping against ksvc.kafkaTopicReplicationFactor.
+Expects context: dict with "root" and optional "replicationFactor".
+*/}}
+{{- define "ksvc.kafkaTopicReplicationFactorFor" -}}
+{{- $max := int (include "ksvc.kafkaTopicReplicationFactor" .root) -}}
+{{- $rf := $max -}}
+{{- if and (hasKey . "replicationFactor") (not (kindIs "invalid" .replicationFactor)) -}}
+{{- $rf = int .replicationFactor -}}
+{{- end -}}
+{{- if gt $rf $max -}}{{- $rf = $max -}}{{- end -}}
+{{- $rf -}}
+{{- end }}
+
 {{- define "ksvc.kafkaMinInSyncReplicas" -}}
 {{- $rf := int (include "ksvc.kafkaTopicReplicationFactor" .) -}}
 {{- if gt $rf 1 -}}{{- sub $rf 1 -}}{{- else -}}1{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.kafkaEffectiveMinInSyncReplicas — Effective Strimzi min.insync.replicas used
+for the publish-topic replicationFactor floor. An explicit positive integer in
+kafka.cluster.strimzi.extraSpec.kafka.config["min.insync.replicas"] wins because
+extraSpec is merged last into the Kafka spec; absent or invalid overrides fall
+back to ksvc.kafkaMinInSyncReplicas.
+*/}}
+{{- define "ksvc.kafkaEffectiveMinInSyncReplicas" -}}
+{{- $effective := int (include "ksvc.kafkaMinInSyncReplicas" .) -}}
+{{- $cluster := .Values.kafka.cluster | default dict -}}
+{{- $strimzi := $cluster.strimzi | default dict -}}
+{{- if kindIs "map" $strimzi -}}
+  {{- $extraSpec := $strimzi.extraSpec | default dict -}}
+  {{- if kindIs "map" $extraSpec -}}
+    {{- $extraKafka := $extraSpec.kafka | default dict -}}
+    {{- if kindIs "map" $extraKafka -}}
+      {{- $config := $extraKafka.config | default dict -}}
+      {{- if and (kindIs "map" $config) (hasKey $config "min.insync.replicas") -}}
+        {{- $raw := index $config "min.insync.replicas" -}}
+        {{- $rawText := "" -}}
+        {{- if kindIs "string" $raw -}}
+          {{- $rawText = trim $raw -}}
+        {{- else if kindIs "float64" $raw -}}
+          {{- if eq $raw (floor $raw) -}}
+            {{- $rawText = printf "%.0f" $raw -}}
+          {{- end -}}
+        {{- else if or (kindIs "int" $raw) (kindIs "int64" $raw) -}}
+          {{- $rawText = toString $raw -}}
+        {{- end -}}
+        {{- if and (regexMatch "^[0-9]+$" $rawText) (gt (int $rawText) 0) -}}
+          {{- $effective = int $rawText -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $effective -}}
 {{- end }}

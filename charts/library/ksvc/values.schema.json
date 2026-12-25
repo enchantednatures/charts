@@ -205,7 +205,8 @@
                   "type": "string"
                 },
                 "extraSpec": {
-                  "type": "object"
+                  "type": "object",
+                  "description": "Extra fields merged into the Kafka `spec` last. Do not set `kafka.config[\"auto.create.topics.enable\"]: true` while `topics.create` is true. An explicit positive `kafka.config[\"min.insync.replicas\"]` participates in publish-topic replicationFactor floor validation."
                 },
                 "nodePoolExtraSpec": {
                   "type": "object"
@@ -237,6 +238,17 @@
           "description": "Map of KafkaSource entries. Each key becomes: <release-name>-<key>-kafka-source",
           "additionalProperties": {
             "$ref": "#/$defs/kafkaSourceEntry"
+          }
+        },
+        "topics": {
+          "type": "object",
+          "description": "Map of chart-managed publish topic entries. Keys must be DNS-1123 labels; each entry's topic defaults to the key when omitted or explicitly empty, partitions to kafka.cluster.topics.partitions, and replicationFactor to the existing ksvc.kafkaTopicReplicationFactor clamp. Raw topic names must be at most 249 characters (Kafka's topic-name limit) for both providers. Redpanda topic names must be DNS-1123 subdomains (dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters, max 253 characters total). Strimzi raw topic names must use Kafka's allowed characters (ASCII letters, digits, '.', '_', '-'; not '.' or '..') and are sanitized with ksvc.kafkaTopicName, whose result must be a DNS-1123 subdomain. For Strimzi, an explicit replicationFactor below the cluster's effective min.insync.replicas (ksvc.kafkaMinInSyncReplicas, or an explicit positive kafka.cluster.strimzi.extraSpec.kafka.config[\"min.insync.replicas\"] override, computed after clamping) fails rendering. Requires kafka.cluster.enabled=true.",
+          "propertyNames": {
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+            "maxLength": 63
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/kafkaTopicEntry"
           }
         },
         "broker": {
@@ -377,7 +389,9 @@
               "minLength": 1
             }
           },
-          "required": ["name"]
+          "required": [
+            "name"
+          ]
         },
         "parameters": {
           "type": "object"
@@ -1507,6 +1521,28 @@
               }
             }
           }
+        }
+      }
+    },
+    "kafkaTopicEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "topic": {
+          "type": "string",
+          "description": "Kafka topic name, at most 249 characters for either provider (Kafka's topic-name limit). Defaults to the kafka.topics map key when omitted or explicitly empty. For Redpanda, must be a DNS-1123 subdomain; for Strimzi, must use Kafka's allowed characters (ASCII letters, digits, '.', '_', '-'; not '.' or '..'), and ksvc.kafkaTopicName sanitization must produce a DNS-1123 subdomain: dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters (hyphens internal only, no empty labels), max 253 characters total.",
+          "maxLength": 249
+        },
+        "partitions": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Partition count for created topic resources. Defaults to kafka.cluster.topics.partitions."
+        },
+        "replicationFactor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Replication factor override for created topic resources, clamped by ksvc.kafkaTopicReplicationFactor. For Strimzi, the clamped value must be at least the cluster's effective min.insync.replicas (ksvc.kafkaMinInSyncReplicas, or an explicit positive kafka.cluster.strimzi.extraSpec.kafka.config[\"min.insync.replicas\"] override), otherwise rendering fails; Redpanda behavior is unchanged."
         }
       }
     },
