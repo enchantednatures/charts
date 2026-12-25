@@ -302,3 +302,46 @@ tests:
       - equal:
           path: metadata.name
           value: uploads-events
+
+  - it: accepts replicationFactor 2 with three Strimzi replicas
+    set:
+      kafka.cluster.replicas: 3
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: outgoing-events
+      kafka.topics.outgoing.replicationFactor: 2
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: accepts replicationFactor 1 with a single Strimzi replica
+    set:
+      kafka.cluster.replicas: 1
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: outgoing-events
+      kafka.topics.outgoing.replicationFactor: 1
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+
+  - it: accepts a 249-character Strimzi publish topic
+    set:
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - equal:
+          path: spec.topicName
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddd

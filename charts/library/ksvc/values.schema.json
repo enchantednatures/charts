@@ -241,7 +241,7 @@
         },
         "topics": {
           "type": "object",
-          "description": "Map of chart-managed publish topic entries. Keys must be DNS-1123 labels; each entry's topic defaults to the key when omitted or explicitly empty, partitions to kafka.cluster.topics.partitions, and replicationFactor to the existing ksvc.kafkaTopicReplicationFactor clamp. Redpanda topic names must be DNS-1123 subdomains (dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters, max 253 characters total); Strimzi sanitizes metadata names with ksvc.kafkaTopicName and validates the sanitized name as a DNS-1123 subdomain. Requires kafka.cluster.enabled=true.",
+          "description": "Map of chart-managed publish topic entries. Keys must be DNS-1123 labels; each entry's topic defaults to the key when omitted or explicitly empty, partitions to kafka.cluster.topics.partitions, and replicationFactor to the existing ksvc.kafkaTopicReplicationFactor clamp. Raw topic names must be at most 249 characters (Kafka's topic-name limit) for both providers. Redpanda topic names must be DNS-1123 subdomains (dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters, max 253 characters total); Strimzi sanitizes metadata names with ksvc.kafkaTopicName and validates the sanitized name as a DNS-1123 subdomain. For Strimzi, an explicit replicationFactor below the cluster's min.insync.replicas (ksvc.kafkaMinInSyncReplicas, computed after clamping) fails rendering. Requires kafka.cluster.enabled=true.",
           "propertyNames": {
             "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
             "maxLength": 63
@@ -388,7 +388,9 @@
               "minLength": 1
             }
           },
-          "required": ["name"]
+          "required": [
+            "name"
+          ]
         },
         "parameters": {
           "type": "object"
@@ -1527,7 +1529,8 @@
       "properties": {
         "topic": {
           "type": "string",
-          "description": "Kafka topic name. Defaults to the kafka.topics map key when omitted or explicitly empty. For Redpanda, must be a DNS-1123 subdomain; for Strimzi, ksvc.kafkaTopicName sanitization must produce a DNS-1123 subdomain: dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters (hyphens internal only, no empty labels), max 253 characters total."
+          "description": "Kafka topic name, at most 249 characters for either provider (Kafka's topic-name limit). Defaults to the kafka.topics map key when omitted or explicitly empty. For Redpanda, must be a DNS-1123 subdomain; for Strimzi, ksvc.kafkaTopicName sanitization must produce a DNS-1123 subdomain: dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters (hyphens internal only, no empty labels), max 253 characters total.",
+          "maxLength": 249
         },
         "partitions": {
           "type": "integer",
@@ -1538,7 +1541,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 16,
-          "description": "Replication factor override for created topic resources, clamped by ksvc.kafkaTopicReplicationFactor."
+          "description": "Replication factor override for created topic resources, clamped by ksvc.kafkaTopicReplicationFactor. For Strimzi, the clamped value must be at least the cluster's min.insync.replicas (ksvc.kafkaMinInSyncReplicas), otherwise rendering fails; Redpanda behavior is unchanged."
         }
       }
     },

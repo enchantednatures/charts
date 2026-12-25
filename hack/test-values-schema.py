@@ -258,6 +258,11 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "is not of type 'string'",
     ),
     (
+        "kafka publish topic longer than 249 characters",
+        mutate(["kafka", "topics", "outgoing"], {"topic": "a" * 250}),
+        "is too long",
+    ),
+    (
         "kafka publish topic entry must be an object",
         mutate(["kafka", "topics", "outgoing"], "invalid-entry"),
         "is not of type 'object'",
@@ -388,6 +393,10 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
     (
         "kafka publish topic entry with explicit empty topic",
         mutate(["kafka", "topics", "outgoing"], {"topic": ""}),
+    ),
+    (
+        "kafka publish topic of exactly 249 characters",
+        mutate(["kafka", "topics", "outgoing"], {"topic": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}),
     ),
     (
         "object bucket application binding",

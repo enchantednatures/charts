@@ -675,21 +675,25 @@ kafka:
   # topic, deduplicated with source and bucket-notification topics (a shared
   # source + publish topic keeps `Read`, `Describe`, and `Write`).
   #
-  # Map keys must be DNS-1123 labels. Redpanda topic names must be DNS-1123
-  # subdomains; Strimzi topic names are sanitized with `ksvc.kafkaTopicName`
-  # and must sanitize to a DNS-1123 subdomain (dot-separated labels, each 1-63
-  # lowercase alphanumeric/hyphen characters with hyphens only internally,
-  # total <= 253 characters).
+  # Map keys must be DNS-1123 labels. Raw topic names must be <= 249
+  # characters for both providers (Kafka's topic-name limit). Redpanda topic
+  # names must be DNS-1123 subdomains; Strimzi topic names are sanitized with
+  # `ksvc.kafkaTopicName` and must sanitize to a DNS-1123 subdomain
+  # (dot-separated labels, each 1-63 lowercase alphanumeric/hyphen characters
+  # with hyphens only internally, total <= 253 characters).
   # Collisions with source/notification topics or between entries fail
   # rendering.
   #
   # Per entry:
-  #   topic: optional Kafka topic name, defaults to the map key when omitted
-  #     or explicitly empty.
+  #   topic: optional Kafka topic name (<= 249 characters), defaults to the map
+  #     key when omitted or explicitly empty.
   #   partitions: optional partition count (>= 1), defaults to
   #     `kafka.cluster.topics.partitions`.
   #   replicationFactor: optional replication factor (1-16), defaults to and is
-  #     clamped by the existing `ksvc.kafkaTopicReplicationFactor` rules.
+  #     clamped by the existing `ksvc.kafkaTopicReplicationFactor` rules. For
+  #     Strimzi, the clamped value must be at least the cluster's
+  #     min.insync.replicas (`ksvc.kafkaMinInSyncReplicas`: 2 when replicas >= 3,
+  #     otherwise 1), or rendering fails; Redpanda behavior is unchanged.
   # Example:
   #   kafka:
   #     cluster:

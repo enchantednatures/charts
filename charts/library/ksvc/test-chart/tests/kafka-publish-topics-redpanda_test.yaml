@@ -271,3 +271,29 @@ tests:
         documentSelector:
           path: kind
           value: Topic
+
+  - it: keeps replicationFactor 1 allowed for Redpanda regardless of Strimzi min.insync.replicas
+    set:
+      kafka.cluster.replicas: 3
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: outgoing-events
+      kafka.topics.outgoing.replicationFactor: 1
+    documentSelector:
+      path: kind
+      value: Topic
+    asserts:
+      - equal:
+          path: spec.replicationFactor
+          value: 1
+
+  - it: accepts a 249-character Redpanda publish topic
+    set:
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    documentSelector:
+      path: kind
+      value: Topic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddd

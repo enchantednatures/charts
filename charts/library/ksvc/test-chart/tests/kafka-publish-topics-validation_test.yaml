@@ -126,14 +126,14 @@ tests:
       - failedTemplate:
           errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
 
-  - it: rejects a Redpanda publish topic longer than 253 characters
+  - it: rejects a Redpanda publish topic longer than 249 characters
     set:
       kafka.cluster.enabled: true
       kafka.cluster.provider: redpanda
       kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
     asserts:
       - failedTemplate:
-          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd)"
+          errorMessage: "kafka.topics.outgoing.topic is 254 characters; Kafka topic names must be <= 249 characters"
 
   - it: rejects a non-string kafka.topics topic value
     set:
@@ -259,3 +259,31 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "kafka.topics.b resolves to Kafka topic shared-events, which is already declared by kafka.topics.a"
+
+  - it: fails when Strimzi replicationFactor is below the cluster min.insync.replicas
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.replicas: 3
+      kafka.topics.outgoing.replicationFactor: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor=1 is below the managed Strimzi cluster's min.insync.replicas=2 (after clamping to 1); increase replicationFactor to at least 2 or increase kafka.cluster.replicas"
+
+  - it: rejects a Strimzi publish topic longer than 249 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic is 250 characters; Kafka topic names must be <= 249 characters"
+
+  - it: rejects a Redpanda publish topic longer than 249 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic is 250 characters; Kafka topic names must be <= 249 characters"

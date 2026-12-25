@@ -407,6 +407,9 @@ Call this from the loader to catch misconfigurations early.
         {{- fail (printf "kafka.topics.%s.topic must be a string (got %v)" $key $entry.topic) -}}
       {{- end -}}
       {{- $topic := $entry.topic -}}
+      {{- if gt (len $topic) 249 -}}
+        {{- fail (printf "kafka.topics.%s.topic is %d characters; Kafka topic names must be <= 249 characters" $key (len $topic)) -}}
+      {{- end -}}
       {{- $sanitized := $topic -}}
       {{- if eq $cluster.provider "redpanda" -}}
         {{- if not (include "ksvc.validate.dns1123Subdomain" $topic) -}}
@@ -427,6 +430,13 @@ Call this from the loader to catch misconfigurations early.
       {{- $replicationFactor := int $entry.replicationFactor -}}
       {{- if or (lt $replicationFactor 1) (gt $replicationFactor 16) -}}
         {{- fail (printf "kafka.topics.%s.replicationFactor must be >= 1 and <= 16 (got %d)" $key $replicationFactor) -}}
+      {{- end -}}
+      {{- if eq $cluster.provider "strimzi" -}}
+        {{- $effectiveReplicationFactor := int (include "ksvc.kafkaTopicReplicationFactorFor" (dict "root" $ "replicationFactor" $replicationFactor)) -}}
+        {{- $minInSyncReplicas := int (include "ksvc.kafkaMinInSyncReplicas" $) -}}
+        {{- if lt $effectiveReplicationFactor $minInSyncReplicas -}}
+          {{- fail (printf "kafka.topics.%s.replicationFactor=%d is below the managed Strimzi cluster's min.insync.replicas=%d (after clamping to %d); increase replicationFactor to at least %d or increase kafka.cluster.replicas" $key $replicationFactor $minInSyncReplicas $effectiveReplicationFactor $minInSyncReplicas) -}}
+        {{- end -}}
       {{- end -}}
       {{- if hasKey $publishRawTopics $topic -}}
         {{- fail (printf "kafka.topics.%s resolves to Kafka topic %s, which is already declared by kafka.topics.%s" $key $topic (index $publishRawTopics $topic)) -}}
