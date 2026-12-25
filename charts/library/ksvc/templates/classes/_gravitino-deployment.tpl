@@ -119,6 +119,10 @@ spec:
               value: {{ $warehouse | quote }}
             - name: GRAVITINO_ICEBERG_REST_IO_IMPL
               value: org.apache.iceberg.aws.s3.S3FileIO
+            {{/* Gravitino 2.0.0 rewrite_gravitino_server_config.py maps
+                 GRAVITINO_ICEBERG_REST_S3_ACCESS_KEY to
+                 iceberg-rest.s3-access-key-id and SECRET_KEY to
+                 iceberg-rest.s3-secret-access-key. */}}
             - name: GRAVITINO_ICEBERG_REST_S3_ACCESS_KEY
               valueFrom:
                 secretKeyRef:

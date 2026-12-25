@@ -40,6 +40,36 @@ tests:
           value: serving.knative.dev/v1
         documentIndex: 0
 
+  - it: renders normally when disabled with malformed probes
+    set:
+      lakehouse.gravitino.enabled: false
+      lakehouse.gravitino.probes: not-a-map
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+        documentIndex: 0
+      - equal:
+          path: apiVersion
+          value: serving.knative.dev/v1
+        documentIndex: 0
+
+  - it: renders normally when disabled with a malformed probe entry
+    set:
+      lakehouse.gravitino.enabled: false
+      lakehouse.gravitino.probes.liveness: not-a-map
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+        documentIndex: 0
+      - equal:
+          path: apiVersion
+          value: serving.knative.dev/v1
+        documentIndex: 0
+
 ---
 suite: lakehouse gravitino enabled resources
 templates:
@@ -734,6 +764,20 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "lakehouse.gravitino.service.port must be between 1 and 65535 (got 0)"
+
+  - it: fails when probes is not a map
+    set:
+      lakehouse.gravitino.probes: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.probes must be a map"
+
+  - it: fails when a probe entry is not a map
+    set:
+      lakehouse.gravitino.probes.liveness: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.probes.liveness must be a map"
 
   - it: fails when a probe path is invalid
     set:

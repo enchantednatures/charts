@@ -581,7 +581,7 @@ Call this from the loader to catch misconfigurations early.
   {{- end -}}
 
   {{/* lakehouse.gravitino validation (runs only when enabled) */}}
-  {{- if and .Values.lakehouse .Values.lakehouse.gravitino .Values.lakehouse.gravitino.enabled -}}
+  {{- if and .Values.lakehouse (kindIs "map" .Values.lakehouse.gravitino) .Values.lakehouse.gravitino.enabled -}}
     {{- $g := .Values.lakehouse.gravitino -}}
     {{- if not (kindIs "map" $g.image) -}}
       {{- fail "lakehouse.gravitino.image must be a map" -}}

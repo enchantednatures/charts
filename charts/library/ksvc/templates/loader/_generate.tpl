@@ -173,7 +173,7 @@ merged. We must apply defaults explicitly before rendering.
   {{/* ============================================================ */}}
   {{/* Apache Gravitino + Iceberg REST Catalog (opt-in)            */}}
   {{/* ============================================================ */}}
-  {{- if and .Values.lakehouse .Values.lakehouse.gravitino .Values.lakehouse.gravitino.enabled }}
+  {{- if and .Values.lakehouse (kindIs "map" .Values.lakehouse.gravitino) .Values.lakehouse.gravitino.enabled }}
 ---
   {{- include "ksvc.class.gravitinoDeployment" . | nindent 0 }}
 ---
@@ -700,8 +700,19 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
 
   {{/* --- lakehouse defaults --- */}}
   {{- $lakehouseRaw := .Values.lakehouse | default dict -}}
-  {{- $gravitinoRaw := $lakehouseRaw.gravitino | default dict -}}
-  {{- $probesRaw := $gravitinoRaw.probes | default dict -}}
+  {{- if not (kindIs "map" $lakehouseRaw) -}}
+    {{- $lakehouseRaw = dict -}}
+  {{- end -}}
+  {{- $gravitinoRaw := dict -}}
+  {{- $rawGravitino := index $lakehouseRaw "gravitino" -}}
+  {{- if kindIs "map" $rawGravitino -}}
+    {{- $gravitinoRaw = $rawGravitino -}}
+  {{- end -}}
+  {{- $probesRaw := dict -}}
+  {{- $rawProbes := index $gravitinoRaw "probes" -}}
+  {{- if kindIs "map" $rawProbes -}}
+    {{- $probesRaw = $rawProbes -}}
+  {{- end -}}
   {{- $lakehouseDefaults := dict
     "gravitino" (dict
       "enabled" false
@@ -744,12 +755,19 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   -}}
   {{- $lakehouse := mustMergeOverwrite (deepCopy $lakehouseDefaults) $lakehouseRaw -}}
   {{- $gravitino := $lakehouse.gravitino -}}
-  {{- range $probeName := list "liveness" "readiness" -}}
-    {{- $rawProbe := index $probesRaw $probeName | default dict -}}
-    {{- if not (hasKey $rawProbe "port") -}}
-      {{- $probe := index $gravitino.probes $probeName -}}
-      {{- if kindIs "map" $probe -}}
-        {{- $_ := set $probe "port" (int $gravitino.port) -}}
+  {{- if kindIs "map" $gravitino -}}
+    {{- $gravitinoProbes := index $gravitino "probes" -}}
+    {{- if kindIs "map" $gravitinoProbes -}}
+      {{- range $probeName := list "liveness" "readiness" -}}
+        {{- $rawProbe := index $probesRaw $probeName -}}
+        {{- if or (not $rawProbe) (kindIs "map" $rawProbe) -}}
+          {{- if not (and (kindIs "map" $rawProbe) (hasKey $rawProbe "port")) -}}
+            {{- $probe := index $gravitinoProbes $probeName -}}
+            {{- if kindIs "map" $probe -}}
+              {{- $_ := set $probe "port" (int $gravitino.port) -}}
+            {{- end -}}
+          {{- end -}}
+        {{- end -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}

@@ -16,8 +16,8 @@ all supporting infrastructure. A ready-to-use application wrapper
 |------|-------------|
 | `charts/library/ksvc/` | The `ksvc` **library chart** — the templates and values that do all the work. See its [README](charts/library/ksvc/README.md) for the full values reference. |
 | `charts/app/ksvc/` | `ksvc-app`, a thin **application chart** wrapper that depends on `ksvc` and is a starting point for consumers. See its [README](charts/app/ksvc/README.md). |
-| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.0.0, with before/after values for every breaking change. |
-| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the `2.0.0` and `1.0.0` sections summarize the current release and the API freeze. |
+| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.0.0, with before/after values for every breaking change; `2.1.0` is additive. |
+| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the `2.1.0` section summarizes the current release, while `2.0.0` and `1.0.0` record the managed-Kafka change and API freeze. |
 | `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`, `lakehouse-gravitino`. |
 | `test/` | Shared test fixtures (currently the Kyverno guardrail fixtures under `test/kyverno/`). |
 | `flux/` | Self-referential Flux GitOps bootstrap that syncs this repo into a cluster — see [flux/README.md](flux/README.md). |
@@ -28,7 +28,8 @@ all supporting infrastructure. A ready-to-use application wrapper
 
 *   **[ksvc library chart](charts/library/ksvc/README.md)** — Knative Services
     (plus opt-in standard Deployments for long-running services), CloudNativePG,
-    Kafka sources + DLQ, DragonflyDB, Flagger canaries, Ceph RGW object buckets,
+    Kafka sources + DLQ, DragonflyDB, Flagger canaries, optional Apache
+    Gravitino/Iceberg REST lakehouse catalogs, Ceph RGW object buckets, and
     Kyverno admission policies. Its README is generated from `values.yaml` by
     [helm-docs](https://github.com/norwoodj/helm-docs) (`make docs`).
 *   **[ksvc-app application chart](charts/app/ksvc/README.md)** (`charts/app/ksvc/`) — wraps `ksvc` so that
@@ -89,7 +90,7 @@ requires Kubernetes >= 1.32; the Strimzi e2e job pins a Kind 1.32 node image.
 
 ### Compatibility matrix
 
-This matrix targets the `ksvc` **2.0.0** line and the `ksvc-app` wrapper. Both
+This matrix targets the `ksvc` **2.1.0** line and the `ksvc-app` wrapper. Both
 charts expose the same values surface; `ksvc-app` pins a matching published
 `ksvc` release.
 
@@ -210,7 +211,7 @@ Consumers reference a published chart by OCI repository and version:
 ```yaml
 dependencies:
   - name: ksvc
-    version: 2.0.0
+    version: 2.1.0
     repository: oci://ghcr.io/enchantednatures/charts
 ```
 
