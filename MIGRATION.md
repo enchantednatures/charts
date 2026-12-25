@@ -788,9 +788,10 @@ therefore requires both:
 
 1.  Add `sink` to `notifications` (or to each enabled event), referencing a
     Knative-service key in `services`.
-2.  Install the Knative Eventing Kafka `KafkaSource` CRD and controller
-    (`make install-kafka` plus `hack/install-kafka-source-controller.sh`), in
-    addition to the Rook notification CRDs.
+2.  Install Knative Eventing core (`hack/install-eventing-core.sh`) and the
+    Knative Eventing Kafka `KafkaSource` CRD and controller (`make install-kafka`
+    plus `hack/install-kafka-source-controller.sh`), in addition to the Rook
+    notification CRDs.
 
 The `notifications.events` map is also the preferred shape; the legacy
 `notifications.put.enabled` shape remains accepted and is merged with `events`

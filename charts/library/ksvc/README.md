@@ -654,7 +654,7 @@ The chart references an existing StorageClass by name. It never renders a Storag
 
 *   The `lib-bucket-provisioner` CRDs. Install them with `make install-object-bucket` (the target installs the `ObjectBucketClaim` and `ObjectBucket` CRDs).
 *   For bucket notifications, the Rook notification CRDs. Install them with `make install-rook-crds` (the target installs the Rook CRD bundle, including `CephBucketTopic` and `CephBucketNotification`).
-*   For bucket notifications, the Knative Eventing Kafka `KafkaSource` CRD and controller, because each enabled notification renders a `KafkaSource` that sinks directly to its service. `make install-kafka` installs the CRD only; run `hack/install-kafka-source-controller.sh` (with Knative Eventing core installed via `make install-eventing`) to install the controller and conversion webhook.
+*   For bucket notifications, Knative Eventing core and the Knative Eventing Kafka `KafkaSource` CRD and controller, because each enabled notification renders a `KafkaSource` that sinks directly to its service. Install Eventing core with `hack/install-eventing-core.sh`; install the `KafkaSource` CRD with `make install-kafka` and the controller and conversion webhook with `hack/install-kafka-source-controller.sh`.
 *   An existing bucket StorageClass for your object store. For Rook/Ceph it looks like this:
 
     ```yaml
@@ -884,11 +884,23 @@ kafka:
 Each enabled event creates its own queue and consumer path:
 
 *   `partitions` — Kafka topic partitions (default `kafka.cluster.topics.partitions`).
+*   `consumers` — Concurrent consumers per replica on the synthetic `KafkaSource` (default `1`; must be an integer `>= 1`).
 *   `prefix` / `suffix` — S3 key filters, mapped to `keyFilters`.
 *   `sink` — services key that receives the event (default `notifications.sink`).
 *   `topicNameTemplate` — supports `{release}`, `{bucket}`, `{event}`, and
     `{namespace}`; defaults to `{release}-{bucket}-{event}`. `topicName` is a
     literal override.
+*   `delivery` — Delivery settings forwarded to the synthetic `KafkaSource`
+    (`retry`, `backoffPolicy`, `backoffDelay`). Defaults to `retry: 5`,
+    `backoffPolicy: exponential`, and `backoffDelay: PT1S`; setting one field
+    overrides only that field.
+*   `dlq` — Dead-letter queue settings forwarded to the synthetic `KafkaSource`
+    and its DLQ Service (`enabled`, `image`, `port`, `env`, `scaling`,
+    `resources`). `dlq.enabled` defaults to `false`. When enabled, the chart
+    renders a DLQ Knative Service named `<fullname>-s3-<bucket>-<event>-dlq`
+    (hash-truncated when longer than 63 characters) and wires it as
+    `spec.delivery.deadLetterSink.ref.name`; the container defaults to the
+    `event_display` image, port `8080`, and `minScale: 0` / `maxScale: 2`.
 *   `persistent`, `opaqueData`, `ackLevel` — passed to `CephBucketTopic`.
 *   `filter` — full Rook filter (`keyFilters`, `metadataFilters`, `tagFilters`).
 

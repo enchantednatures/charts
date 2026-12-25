@@ -55,10 +55,17 @@ global:
 #     events are opt-in. Each event has its own queue settings:
 #       events.<event>.enabled     (bool)
 #       events.<event>.partitions  (default: kafka.cluster.topics.partitions)
+#       events.<event>.consumers   (synthetic KafkaSource consumers; default: 1, must be >= 1)
 #       events.<event>.prefix      (S3 key prefix filter)
 #       events.<event>.suffix      (S3 key suffix filter)
 #       events.<event>.sink        (services key; defaults to notifications.sink)
 #       events.<event>.topicNameTemplate (default "{release}-{bucket}-{event}")
+#       events.<event>.delivery    (forwarded to KafkaSource retry/backoffPolicy/
+#                                   backoffDelay; defaults: 5/exponential/PT1S)
+#       events.<event>.dlq         (forwarded to KafkaSource; dlq.enabled default
+#                                   false; when true renders a DLQ Service named
+#                                   <fullname>-s3-<bucket>-<event>-dlq and sets
+#                                   spec.delivery.deadLetterSink.ref.name)
 #     Supported events: put, post, copy, multipart, delete, delete-marker.
 #     A KafkaSource per enabled event sinks the queue directly to `sink`.
 #
@@ -91,7 +98,8 @@ global:
 #
 # Prerequisites (NOT created by this chart): the ObjectBucketClaim CRDs
 # (lib-bucket-provisioner), a bucket StorageClass, and — for notifications —
-# the Rook CephBucketTopic/CephBucketNotification CRDs.
+# the Rook CephBucketTopic/CephBucketNotification CRDs plus Knative Eventing
+# core and the Knative Eventing Kafka KafkaSource CRD/controller.
 # Example:
 #   objectBuckets:
 #     uploads:

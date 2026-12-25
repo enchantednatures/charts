@@ -521,6 +521,91 @@ tests:
           path: metadata.name
           value: test-release-uploads-put
 
+  - it: should forward per-event consumers, delivery, and DLQ settings to the synthetic KafkaSource
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.consumers: 4
+      objectBuckets.uploads.notifications.events.put.delivery.retry: 9
+      objectBuckets.uploads.notifications.events.put.delivery.backoffPolicy: linear
+      objectBuckets.uploads.notifications.events.put.delivery.backoffDelay: PT30S
+      objectBuckets.uploads.notifications.events.put.dlq.enabled: true
+      objectBuckets.uploads.notifications.events.put.dlq.image.repository: ghcr.io/example/dlq
+      objectBuckets.uploads.notifications.events.put.dlq.image.tag: v2.0.0
+    asserts:
+      - equal:
+          path: spec.consumers
+          value: 4
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.delivery.retry
+          value: 9
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.delivery.backoffPolicy
+          value: linear
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.delivery.backoffDelay
+          value: PT30S
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.delivery.deadLetterSink.ref.name
+          value: test-release-s3-uploads-put-dlq
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: kind
+          value: Service
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-put-dlq
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/example/dlq:v2.0.0
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-put-dlq
+
+  - it: should hash the synthetic notification DLQ Service name via ksvc.notificationKafkaDlqName for a long fullname
+    set:
+      global.fullnameOverride: fffffffffffffffffffffffffffffffffffffffffffffffffffff
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.dlq.enabled: true
+    asserts:
+      - equal:
+          path: spec.delivery.deadLetterSink.ref.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-363f60c6
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - matchRegex:
+          path: spec.delivery.deadLetterSink.ref.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: kind
+          value: Service
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-363f60c6
+
   - it: should fail when notifications is not a map
     set:
       kafka.cluster.enabled: true
