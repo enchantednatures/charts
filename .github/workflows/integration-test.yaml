@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [minimal, full-stack, postgres-only, kafka-consumer, kafka-broker, kafka-source-net, kafka-strimzi, kafka-redpanda, generated-managed-kafka, dragonfly-cache, longrunning-websocket, object-bucket-notifications]
+        example: [minimal, full-stack, postgres-only, kafka-consumer, kafka-broker, kafka-source-net, kafka-strimzi, kafka-redpanda, generated-managed-kafka, dragonfly-cache, longrunning-websocket, object-bucket-notifications, object-bucket-notifications-auth-strimzi, object-bucket-notifications-auth-redpanda]
         include:
           - example: minimal
             install_cnpg_crds: false
@@ -125,7 +125,7 @@ jobs:
             install_object_bucket_crds: true
             install_rook_crds: true
           - example: object-bucket-notifications
-            install_kafka_crds: false
+            install_kafka_crds: true
             install_strimzi_crds: true
             install_cnpg_crds: false
             install_flagger_crds: false
@@ -133,6 +133,26 @@ jobs:
             install_monitoring_crds: false
             install_object_bucket_crds: true
             install_rook_crds: true
+          - example: object-bucket-notifications-auth-strimzi
+            install_kafka_crds: true
+            install_strimzi_crds: true
+            install_cnpg_crds: false
+            install_flagger_crds: false
+            install_dragonfly_crds: false
+            install_monitoring_crds: false
+            install_object_bucket_crds: true
+            install_rook_crds: true
+            install_cert_manager_crds: true
+          - example: object-bucket-notifications-auth-redpanda
+            install_kafka_crds: true
+            install_redpanda_crds: true
+            install_cnpg_crds: false
+            install_flagger_crds: false
+            install_dragonfly_crds: false
+            install_monitoring_crds: false
+            install_object_bucket_crds: true
+            install_rook_crds: true
+            install_cert_manager_crds: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -168,6 +188,10 @@ jobs:
       - name: Install Rook notification CRDs
         if: matrix.install_rook_crds
         run: make install-rook-crds
+
+      - name: Install cert-manager CRDs
+        if: matrix.install_cert_manager_crds
+        run: make install-cert-manager-crds
 
       - name: Install Flagger CRDs
         if: matrix.install_flagger_crds

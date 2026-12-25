@@ -90,6 +90,24 @@ tests:
       - failedTemplate:
           errorMessage: "kafka.cluster.topics.partitions must be >= 1 (got 0)"
 
+  - it: should fail when a source topic partitions is below one
+    set:
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.partitions: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.sources.events.partitions must be >= 1 (got 0)"
+
+  - it: should fail when a source topic partitions is fractional
+    set:
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.partitions: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.sources.events.partitions must be an integer (got 1.5)"
+
   - it: should fail when Redpanda SCRAM has no superuser secret
     set:
       kafka.cluster.provider: redpanda

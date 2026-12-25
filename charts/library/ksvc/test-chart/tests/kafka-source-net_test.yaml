@@ -50,6 +50,28 @@ tests:
       - isNull:
           path: spec.net.sasl
 
+  - it: should render a TLS-only server-authenticated net block without client certs
+    set:
+      kafka.sources.events.net.tls.enabled: true
+      kafka.sources.events.net.tls.caCertSecret: kafka-ca
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.net.tls.enable
+          value: true
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.name
+          value: kafka-ca
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.key
+          value: ca.crt
+      - isNull:
+          path: spec.net.tls.cert
+      - isNull:
+          path: spec.net.tls.key
+      - isNull:
+          path: spec.net.sasl
+
   - it: should fail when TLS-only is missing the client certificate
     set:
       kafka.sources.events.net.tls.enabled: true
@@ -57,7 +79,7 @@ tests:
       kafka.sources.events.net.tls.keySecret: kafka-client
     asserts:
       - failedTemplate:
-          errorMessage: "kafka.sources.events.net.tls.certSecret is required for TLS-only (mTLS) KafkaSource; set net.sasl.enabled=true for SASL_SSL or provide certSecret/keySecret"
+          errorMessage: "kafka.sources.events.net.tls requires both certSecret and keySecret for mTLS, or neither for server-authenticated TLS"
 
   - it: should fail when TLS-only is missing the client key
     set:
@@ -66,7 +88,7 @@ tests:
       kafka.sources.events.net.tls.certSecret: kafka-client
     asserts:
       - failedTemplate:
-          errorMessage: "kafka.sources.events.net.tls.keySecret is required for TLS-only (mTLS) KafkaSource; set net.sasl.enabled=true for SASL_SSL or provide certSecret/keySecret"
+          errorMessage: "kafka.sources.events.net.tls requires both certSecret and keySecret for mTLS, or neither for server-authenticated TLS"
 
   - it: should fail when TLS is enabled without a CA secret
     set:

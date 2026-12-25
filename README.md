@@ -16,9 +16,9 @@ all supporting infrastructure. A ready-to-use application wrapper
 |------|-------------|
 | `charts/library/ksvc/` | The `ksvc` **library chart** — the templates and values that do all the work. See its [README](charts/library/ksvc/README.md) for the full values reference. |
 | `charts/app/ksvc/` | `ksvc-app`, a thin **application chart** wrapper that depends on `ksvc` and is a starting point for consumers. See its [README](charts/app/ksvc/README.md). |
-| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.0.0, with before/after values for every breaking change. |
-| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the `2.0.0` and `1.0.0` sections summarize the current release and the API freeze. |
-| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`. |
+| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.1.0, with before/after values for every breaking change. |
+| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the `2.1.0` section summarizes the current release, and the `2.0.0` / `1.0.0` sections cover the managed-Kafka breaking change and API freeze. |
+| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`, `object-bucket-notifications-auth-strimzi`, `object-bucket-notifications-auth-redpanda`. |
 | `test/` | Shared test fixtures (currently the Kyverno guardrail fixtures under `test/kyverno/`). |
 | `flux/` | Self-referential Flux GitOps bootstrap that syncs this repo into a cluster — see [flux/README.md](flux/README.md). |
 | `hack/` | Repo automation scripts: the PR version gate, local app-chart resolution, release gating and reconciliation, lock consistency, and schema, Kubernetes-version, requirements-docs, and Markdown-link checks. |
@@ -36,9 +36,10 @@ all supporting infrastructure. A ready-to-use application wrapper
     `oci://ghcr.io/enchantednatures/charts` dependency.
 
 Upgrading from `ksvc` 0.5.0? Read the [migration guide](MIGRATION.md) for the
-multi-service move, the 0.7-0.10 feature additions, the 1.0.0 API freeze, and
-the 2.0.0 managed-Kafka topic-ownership change, including before/after values
-for every breaking change.
+multi-service move, the 0.7-0.10 feature additions, the 1.0.0 API freeze, the
+2.0.0 managed-Kafka topic-ownership change, and the 2.1.0 bucket-notification
+`sink` and KafkaSource requirement, including before/after values for every
+breaking change.
 
 ## Requirements
 
@@ -51,7 +52,9 @@ the cluster. Most `make install-*` targets install **CRDs only** — enough for
 (`install-kyverno` is the exception and installs the controller via Helm). Use
 the real operators for an actual install. Managed Kafka (`kafka.cluster.enabled`)
 needs Strimzi >= 1.0 on Kubernetes >= 1.32, or the Redpanda operator >= 26.2;
-Redpanda TLS also requires cert-manager. `make install-strimzi-crds` and
+managed Kafka TLS (Strimzi or Redpanda) requires cert-manager when
+`kafka.cluster.tls.certManager.enabled: true`. Authenticated bucket
+notifications require Rook >= 1.18. `make install-strimzi-crds` and
 `make install-redpanda-crds` install CRDs only; `hack/install-strimzi-operator.sh`
 and `hack/install-redpanda-operator.sh` install the operators for Kind e2e.
 `hack/install-kafka-source-controller.sh` installs the KafkaSource controller
@@ -68,28 +71,29 @@ The chart owns managed topic lifecycle; do not enable provider auto-create while
 | [Helm](https://helm.sh/) 3.17+ (3.x) or 4.x | Everything | CI runs a Helm 3.17 lane and a Helm 4.3.0 lane. |
 | Kubernetes >= 1.28 | Everything | `kubeVersion` in the library, app, and example charts. |
 | [Knative Serving](https://knative.dev/docs/serving/) | `services` (default `workload.type: Knative`) | Includes a networking layer (Kourier, Istio, Contour, …). Deployment-mode services do not need Knative. |
-| [Knative Eventing](https://knative.dev/docs/eventing/) | `pingsources`, `kafka.broker`, `kafka.triggers` | Provides the `PingSource`, `Broker`, and `Trigger` CRs and their controllers. |
-| [Knative Eventing Kafka](https://github.com/knative-extensions/eventing-kafka-broker) | `kafka.sources`, `kafka.broker` | Provides the `KafkaSource` CR, the Kafka Broker implementation, and their controllers. |
+| [Knative Eventing](https://knative.dev/docs/eventing/) | `pingsources`, `kafka.broker`, `kafka.triggers`, bucket notifications | Provides the `PingSource`, `Broker`, and `Trigger` CRs and their controllers, plus the core controller required by notification `KafkaSource`s. |
+| [Knative Eventing Kafka](https://github.com/knative-extensions/eventing-kafka-broker) | `kafka.sources`, `kafka.broker`, bucket notifications | Provides the `KafkaSource` CR, the Kafka Broker implementation, and their controllers. |
 | A Kafka cluster: [Strimzi](https://strimzi.io/) **or** [Redpanda](https://docs.redpanda.com/current/deploy/redpanda/kubernetes/) operator | `kafka.sources`, `kafka.cluster` | The chart renders `KafkaSource` and, when `kafka.cluster.enabled: true`, a managed Strimzi (`Kafka`, `KafkaNodePool`, `KafkaTopic`, `KafkaUser`) or Redpanda (`Redpanda`, `Topic`, `User`) cluster plus a per-release `ConfigMap` for the Broker. The default `bootstrapServers` (`kafka.kafka.svc.cluster.local:9092`) matches a Strimzi `Kafka` named `kafka` in namespace `kafka`; with an external Redpanda cluster, point `bootstrapServers` at its seed service. Topics must exist unless managed topic creation is enabled. |
 | [CloudNativePG](https://cloudnative-pg.io/) operator | `postgres.enabled` | Provides `Cluster`, `Pooler`, `ScheduledBackup`. Also requires a `ClusterImageCatalog` named `postgresql` containing the requested major version (the chart default); apply one from the [CloudNativePG catalogs](https://github.com/cloudnative-pg/artifacts/tree/main/image-catalogs) or override `postgres.imageCatalog.name`. |
 | [Barman Cloud plugin](https://github.com/cloudnative-pg/plugin-barman-cloud) | `postgres.backup.enabled` | Provides the `ObjectStore` CR (`barmancloud.cnpg.io/v1`) used for S3 backups and WAL archiving. |
 | [Prometheus Operator](https://github.com/prometheus-operator/prometheus-operator) CRDs | `postgres.monitoring.enabled` (default `true` when Postgres is enabled) | Renders `PodMonitor` and `PrometheusRule`. Disable monitoring if the CRDs are absent. A Prometheus instance is also required by Flagger. |
 | [Dragonfly Operator](https://github.com/dragonflydb/dragonfly-operator) | `dragonfly.enabled` | Provides the `Dragonfly` CR (`dragonflydb.io/v1alpha1`). |
 | [Flagger](https://flagger.app/) | `services.<key>.flagger.enabled` | Renders `Canary`; must be configured with the Knative provider and a metrics provider. Defaults assume Prometheus at `prometheus.observability.svc.cluster.local:9090` and the k6 load tester at `k6-loadtester.flagger-system` (load tests can be disabled). |
-| [Rook-Ceph](https://rook.io/) (CephObjectStore + RGW) and the [lib-bucket-provisioner](https://github.com/kube-object-storage/lib-bucket-provisioner) CRDs | `objectBuckets`, bucket notifications | The chart renders `ObjectBucketClaim` and, for notifications, `CephBucketTopic`/`CephBucketNotification`. Requires an existing bucket `StorageClass` (for example `provisioner: rook-ceph.ceph.rook.io/bucket`), a reachable RGW endpoint, and — for notifications — the Rook notification CRDs (`make install-rook-crds`). Notifications currently support only the chart-managed Kafka cluster with auth/TLS disabled; see issue #137. |
-| [cert-manager](https://cert-manager.io/) | `postgres.certManager.enabled`, `dragonfly.tls.certManager.enabled` | Optional; renders `Certificate` resources. Without it, supply the TLS Secrets yourself. |
+| [Rook-Ceph](https://rook.io/) (CephObjectStore + RGW) and the [lib-bucket-provisioner](https://github.com/kube-object-storage/lib-bucket-provisioner) CRDs | `objectBuckets`, bucket notifications | The chart renders `ObjectBucketClaim` and, for notifications, `CephBucketTopic`/`CephBucketNotification`. Requires an existing bucket `StorageClass` (for example `provisioner: rook-ceph.ceph.rook.io/bucket`), a reachable RGW endpoint, and — for notifications — the Rook notification CRDs (`make install-rook-crds`). Notifications support the managed Kafka cluster with plaintext or SCRAM authentication and optional TLS. Authenticated notifications require Rook >= 1.18 and are Experimental; see the [ksvc README](charts/library/ksvc/README.md#bucket-notifications-kafka) for CA-trust, cleartext-secret, and librdkafka prerequisites. |
+| [cert-manager](https://cert-manager.io/) | `postgres.certManager.enabled`, `dragonfly.tls.certManager.enabled`, `kafka.cluster.tls.certManager` | Optional; renders `Certificate` and `Issuer` resources. Without it, supply the TLS Secrets yourself. Install the CRDs with `make install-cert-manager-crds` (the authenticated bucket-notification Kind dry-runs use it). |
 | [Kyverno](https://kyverno.io/) >= 1.16 | `kyverno.enabled` | Optional admission guardrails (`NamespacedValidatingPolicy`). Use `policies.kyverno.io/v1` on Kyverno >= 1.17. |
 | A default StorageClass (or an explicit `storageClassName`) | `postgres.enabled`, `dragonfly.snapshot` | PVCs for Postgres instance volumes and Dragonfly snapshots. |
 
 The versions exercised by CI are pinned at the top of the [`Makefile`](Makefile)
 (Knative Serving/Eventing v1.17.0, CNPG release-1.25, eventing-kafka v1.17.0,
-Kyverno 3.9.1, Strimzi 1.3.0, Redpanda operator 26.2.5, Rook v1.21.1).
+Kyverno 3.9.1, Strimzi 1.3.0, Redpanda operator 26.2.5, Rook v1.21.1,
+cert-manager v1.18.2).
 Managed Strimzi
 requires Kubernetes >= 1.32; the Strimzi e2e job pins a Kind 1.32 node image.
 
 ### Compatibility matrix
 
-This matrix targets the `ksvc` **2.0.0** line and the `ksvc-app` wrapper. Both
+This matrix targets the `ksvc` **2.1.0** line and the `ksvc-app` wrapper. Both
 charts expose the same values surface; `ksvc-app` pins a matching published
 `ksvc` release.
 
@@ -98,8 +102,8 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | Kubernetes | 1.28.0, 1.30.0, 1.32.0 (kubeconform); 1.32.0 Kind e2e | >= 1.28 | Every chart declares `kubeVersion: ">=1.28.0"`. Every `helm/kind-action` job pins `node_image: kindest/node:v1.32.0`; managed Strimzi needs >= 1.32. |
 | Helm | 3.17.0 and 4.3.0 | >= 3.17 (3.x) and 4.x | CI runs both lanes; 3.17.0 is the minimum. OCI installs require >= 3.8, but the chart is tested from 3.17. |
 | Knative Serving | v1.17.0 | `serving.knative.dev/v1` | Required for default `workload.type: Knative`; Deployment-mode services do not need it. |
-| Knative Eventing | v1.17.0 | `eventing.knative.dev/v1` | Required for `pingsources`, `kafka.broker`, and `kafka.triggers`. |
-| eventing-kafka | v1.17.0 | `sources.knative.dev/v1beta1` (KafkaSource) | Required for `kafka.sources` and the Kafka Broker implementation. |
+| Knative Eventing | v1.17.0 | `eventing.knative.dev/v1` | Required for `pingsources`, `kafka.broker`, `kafka.triggers`, and bucket notifications (Eventing core). |
+| eventing-kafka | v1.17.0 | `sources.knative.dev/v1beta1` (KafkaSource) | Required for `kafka.sources`, the Kafka Broker implementation, and notification `KafkaSource`s. |
 | CloudNativePG | release-1.25 | `postgresql.cnpg.io/v1` | Requires a `ClusterImageCatalog` named `postgresql` (chart default) or an override. |
 | Barman Cloud plugin | v0.15.1 | `barmancloud.cnpg.io/v1` | Only for `postgres.backup.enabled`; renders the `ObjectStore` CR. |
 | Dragonfly operator | v1.7.1 | `dragonflydb.io/v1alpha1` | Renders the `Dragonfly` CR. |
@@ -107,9 +111,9 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | Kyverno | 3.9.1 chart; 1.19.1 CLI | >= 1.16 | `policies.kyverno.io/v1beta1` on Kyverno 1.16, `policies.kyverno.io/v1` on >= 1.17. |
 | Prometheus Operator | v0.94.2 | `monitoring.coreos.com/v1` | Renders `PodMonitor` and `PrometheusRule`; a Prometheus instance is also required by Flagger. |
 | Strimzi | 1.3.0 | `kafka.strimzi.io/v1` | Managed Kafka only; requires Kubernetes >= 1.32. |
-| Redpanda operator | 26.2.5 | `cluster.redpanda.com/v1alpha2` | Managed Kafka only; TLS requires cert-manager. |
+| Redpanda operator | 26.2.5 | `cluster.redpanda.com/v1alpha2` | Managed Kafka only; TLS uses the operator default certificate unless `kafka.cluster.tls.certManager.enabled: true`. |
 | lib-bucket-provisioner | commit `be094b8c7ee9aa948aeaaa7ff6ee6e5f359393ad` (master) | `objectbucket.io/v1alpha1` | The only release tag (`kubernetes-v1.14.1`) ships an `apiextensions.k8s.io/v1beta1` CRD, which Kubernetes >= 1.22 no longer serves. The Makefile therefore pins the master commit that renders `apiextensions.k8s.io/v1`. |
-| Rook | v1.21.1 (CI CRDs) | `ceph.rook.io/v1` | Bucket notifications render `CephBucketTopic`/`CephBucketNotification`; install them with `make install-rook-crds`. The Rook operator must be running. v1 notifications use the plaintext, unauthenticated managed Kafka listener; auth/TLS is tracked in issue #137. |
+| Rook | v1.21.1 (CI CRDs) | `ceph.rook.io/v1`; >= 1.18 for authenticated notifications | Bucket notifications render `CephBucketTopic`/`CephBucketNotification`; install them with `make install-rook-crds`. The Rook operator must be running. Notifications support plaintext or SCRAM authentication with optional TLS; the authenticated/TLS path is Experimental. |
 
 ### Rendered CRD API versions
 
@@ -129,7 +133,7 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | `kafka.strimzi.io/v1` | Kafka, KafkaNodePool, KafkaTopic, KafkaUser |
 | `cluster.redpanda.com/v1alpha2` | Redpanda, Topic, User |
 | `policies.kyverno.io/v1beta1` or `policies.kyverno.io/v1` | NamespacedValidatingPolicy (configurable via `kyverno.scaling.apiVersion`) |
-| `cert-manager.io/v1` | Certificate |
+| `cert-manager.io/v1` | Certificate, Issuer |
 | `apps/v1` | Deployment (Deployment workload) |
 | `policy/v1` | PodDisruptionBudget (Deployment workload) |
 
@@ -209,7 +213,7 @@ Consumers reference a published chart by OCI repository and version:
 ```yaml
 dependencies:
   - name: ksvc
-    version: 2.0.0
+    version: 2.1.0
     repository: oci://ghcr.io/enchantednatures/charts
 ```
 

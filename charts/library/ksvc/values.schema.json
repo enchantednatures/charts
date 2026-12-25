@@ -162,6 +162,29 @@
               "properties": {
                 "enabled": {
                   "type": "boolean"
+                },
+                "certManager": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "issuerRef": {
+                      "$ref": "#/$defs/issuerRef"
+                    },
+                    "caSecretName": {
+                      "type": "string"
+                    },
+                    "caIssuerName": {
+                      "type": "string"
+                    },
+                    "clientAuth": {
+                      "type": "boolean",
+                      "default": false
+                    }
+                  }
                 }
               }
             },
@@ -377,7 +400,9 @@
               "minLength": 1
             }
           },
-          "required": ["name"]
+          "required": [
+            "name"
+          ]
         },
         "parameters": {
           "type": "object"
@@ -893,9 +918,19 @@
         },
         "notifications": {
           "type": "object",
-          "description": "Bucket notifications keyed by S3 event. Each entry is opt-in.",
+          "description": "Bucket notifications. Use events.<event> for per-event configuration; legacy top-level event keys are also accepted.",
+          "additionalProperties": false,
           "propertyNames": {
             "enum": [
+              "enabled",
+              "sink",
+              "topicNameTemplate",
+              "mechanism",
+              "userSecretRef",
+              "passwordSecretRef",
+              "useSSL",
+              "disableVerifySSL",
+              "events",
               "put",
               "post",
               "copy",
@@ -904,8 +939,88 @@
               "delete-marker"
             ]
           },
-          "additionalProperties": {
-            "$ref": "#/$defs/objectBucketNotification"
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "sink": {
+              "type": "string"
+            },
+            "topicNameTemplate": {
+              "type": "string"
+            },
+            "mechanism": {
+              "type": "string",
+              "enum": [
+                "PLAIN",
+                "SCRAM-SHA-256",
+                "SCRAM-SHA-512"
+              ]
+            },
+            "userSecretRef": {
+              "$ref": "#/$defs/secretKeySelector"
+            },
+            "passwordSecretRef": {
+              "$ref": "#/$defs/secretKeySelector"
+            },
+            "useSSL": {
+              "type": "boolean"
+            },
+            "disableVerifySSL": {
+              "type": "boolean"
+            },
+            "events": {
+              "type": "object",
+              "additionalProperties": false,
+              "propertyNames": {
+                "enum": [
+                  "put",
+                  "post",
+                  "copy",
+                  "multipart",
+                  "delete",
+                  "delete-marker"
+                ]
+              },
+              "properties": {
+                "put": {
+                  "$ref": "#/$defs/objectBucketNotification"
+                },
+                "post": {
+                  "$ref": "#/$defs/objectBucketNotification"
+                },
+                "copy": {
+                  "$ref": "#/$defs/objectBucketNotification"
+                },
+                "multipart": {
+                  "$ref": "#/$defs/objectBucketNotification"
+                },
+                "delete": {
+                  "$ref": "#/$defs/objectBucketNotification"
+                },
+                "delete-marker": {
+                  "$ref": "#/$defs/objectBucketNotification"
+                }
+              }
+            },
+            "put": {
+              "$ref": "#/$defs/objectBucketNotification"
+            },
+            "post": {
+              "$ref": "#/$defs/objectBucketNotification"
+            },
+            "copy": {
+              "$ref": "#/$defs/objectBucketNotification"
+            },
+            "multipart": {
+              "$ref": "#/$defs/objectBucketNotification"
+            },
+            "delete": {
+              "$ref": "#/$defs/objectBucketNotification"
+            },
+            "delete-marker": {
+              "$ref": "#/$defs/objectBucketNotification"
+            }
           }
         }
       }
@@ -954,6 +1069,23 @@
         }
       }
     },
+    "secretKeySelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "objectBucketNotification": {
       "type": "object",
       "additionalProperties": false,
@@ -980,8 +1112,57 @@
             "broker"
           ]
         },
+        "mechanism": {
+          "type": "string",
+          "enum": [
+            "PLAIN",
+            "SCRAM-SHA-256",
+            "SCRAM-SHA-512"
+          ]
+        },
+        "userSecretRef": {
+          "$ref": "#/$defs/secretKeySelector"
+        },
+        "passwordSecretRef": {
+          "$ref": "#/$defs/secretKeySelector"
+        },
+        "useSSL": {
+          "type": "boolean"
+        },
+        "disableVerifySSL": {
+          "type": "boolean"
+        },
         "filter": {
           "$ref": "#/$defs/objectBucketNotificationFilter"
+        },
+        "partitions": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "suffix": {
+          "type": "string"
+        },
+        "sink": {
+          "type": "string"
+        },
+        "topicNameTemplate": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "consumers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "delivery": {
+          "description": "Delivery settings forwarded to the per-event KafkaSource.",
+          "$ref": "#/$defs/delivery"
+        },
+        "dlq": {
+          "description": "Dead-letter queue settings forwarded to the per-event KafkaSource.",
+          "$ref": "#/$defs/dlq"
         }
       }
     },
@@ -1607,70 +1788,15 @@
           }
         },
         "delivery": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "retry": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "backoffPolicy": {
-              "type": "string",
-              "enum": [
-                "linear",
-                "exponential"
-              ]
-            },
-            "backoffDelay": {
-              "type": "string"
-            }
-          }
+          "$ref": "#/$defs/delivery"
         },
         "dlq": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            },
-            "image": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "repository": {
-                  "type": "string"
-                },
-                "tag": {
-                  "type": "string"
-                }
-              }
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "env": {
-              "type": "array"
-            },
-            "scaling": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "minScale": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "maxScale": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            },
-            "resources": {
-              "$ref": "#/$defs/resources"
-            }
-          }
+          "$ref": "#/$defs/dlq"
+        },
+        "partitions": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Kafka topic partition count; defaults to kafka.cluster.topics.partitions."
         }
       }
     },
@@ -1703,70 +1829,10 @@
           }
         },
         "delivery": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "retry": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "backoffPolicy": {
-              "type": "string",
-              "enum": [
-                "linear",
-                "exponential"
-              ]
-            },
-            "backoffDelay": {
-              "type": "string"
-            }
-          }
+          "$ref": "#/$defs/delivery"
         },
         "dlq": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            },
-            "image": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "repository": {
-                  "type": "string"
-                },
-                "tag": {
-                  "type": "string"
-                }
-              }
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "env": {
-              "type": "array"
-            },
-            "scaling": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "minScale": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "maxScale": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            },
-            "resources": {
-              "$ref": "#/$defs/resources"
-            }
-          }
+          "$ref": "#/$defs/dlq"
         }
       }
     },
@@ -1851,6 +1917,72 @@
         },
         "group": {
           "type": "string"
+        }
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "retry": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "backoffPolicy": {
+          "type": "string",
+          "enum": [
+            "linear",
+            "exponential"
+          ]
+        },
+        "backoffDelay": {
+          "type": "string"
+        }
+      }
+    },
+    "dlq": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            }
+          }
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "env": {
+          "type": "array"
+        },
+        "scaling": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minScale": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxScale": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
         }
       }
     }

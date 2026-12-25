@@ -6,20 +6,24 @@ The source.sink field must reference a valid key in .Values.services.
 */}}
 {{- define "ksvc.class.kafkaSource" -}}
 {{- $source := .source -}}
-{{- $hasBroker := and .root.Values.kafka .root.Values.kafka.broker .root.Values.kafka.broker.enabled -}}
+{{- $syntheticNotification := and (kindIs "map" $source) (eq (index $source "_ksvcSyntheticNotificationSource" | default false) true) -}}
+{{- $hasBroker := and .root.Values.kafka .root.Values.kafka.broker .root.Values.kafka.broker.enabled (not $source.bypassBroker) -}}
 {{- $sinkServiceName := "" -}}
 {{- if not $hasBroker -}}
 {{- /* Resolve the sink service name using the sink's own config (honours nameOverride). */ -}}
 {{- $sinkSvc := index .root.Values.services $source.sink -}}
 {{- $sinkServiceName = include "ksvc.serviceName" (dict "root" .root "key" $source.sink "svc" $sinkSvc) -}}
 {{- end -}}
-{{- $sourceName := include "ksvc.kafkaSourceName" . -}}
-{{- $dlqName := include "ksvc.kafkaDlqName" . -}}
+{{- $sourceNameHelper := ternary "ksvc.notificationKafkaSourceName" "ksvc.kafkaSourceName" $syntheticNotification -}}
+{{- $dlqNameHelper := ternary "ksvc.notificationKafkaDlqName" "ksvc.kafkaDlqName" $syntheticNotification -}}
+{{- $saslSecretHelper := ternary "ksvc.notificationKafkaSourceSaslTypeSecretName" "ksvc.kafkaSourceSaslTypeSecretName" $syntheticNotification -}}
+{{- $sourceName := include $sourceNameHelper . -}}
+{{- $dlqName := include $dlqNameHelper . -}}
 {{- $net := $source.net | default dict -}}
 {{- $tls := $net.tls | default dict -}}
 {{- $sasl := $net.sasl | default dict -}}
 {{- $managed := and .root.Values.kafka .root.Values.kafka.cluster .root.Values.kafka.cluster.enabled -}}
-{{- $saslSecretName := include "ksvc.kafkaSourceSaslTypeSecretName" (dict "root" .root "key" .key) -}}
+{{- $saslSecretName := include $saslSecretHelper (dict "root" .root "key" .key) -}}
 apiVersion: sources.knative.dev/v1beta1
 kind: KafkaSource
 metadata:
@@ -117,7 +121,9 @@ Expects context: dict with "root", "key", and "source".
 */}}
 {{- define "ksvc.class.kafkaSaslTypeSecret" -}}
 {{- $sasl := .source.net.sasl -}}
-{{- $name := include "ksvc.kafkaSourceSaslTypeSecretName" (dict "root" .root "key" .key) -}}
+{{- $syntheticNotification := and (kindIs "map" .source) (eq (index .source "_ksvcSyntheticNotificationSource" | default false) true) -}}
+{{- $saslSecretHelper := ternary "ksvc.notificationKafkaSourceSaslTypeSecretName" "ksvc.kafkaSourceSaslTypeSecretName" $syntheticNotification -}}
+{{- $name := include $saslSecretHelper (dict "root" .root "key" .key) -}}
 {{- $managed := and .root.Values.kafka .root.Values.kafka.cluster .root.Values.kafka.cluster.enabled -}}
 apiVersion: v1
 kind: Secret

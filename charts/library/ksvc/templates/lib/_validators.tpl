@@ -140,17 +140,25 @@ Call this from the loader to catch misconfigurations early.
   {{- end -}}
 
   {{/* object bucket notification validation */}}
+  {{- $eventOrder := list "put" "post" "copy" "multipart" "delete" "delete-marker" -}}
   {{- $notificationTopics := dict -}}
   {{- if .Values.objectBuckets -}}
     {{- range $key, $bucket := .Values.objectBuckets -}}
       {{- $notifications := $bucket.notifications | default dict -}}
-      {{- if kindIs "map" $notifications -}}
+      {{- $events := $notifications.events | default dict -}}
+      {{- if not $events -}}
+        {{- $events = dict -}}
         {{- range $eventKey, $notification := $notifications -}}
-          {{- if not (kindIs "map" $notification) -}}
-            {{- fail (printf "objectBuckets.%s.notifications.%s must be a map" $key $eventKey) -}}
+          {{- if has $eventKey $eventOrder -}}
+            {{- $_ := set $events $eventKey $notification -}}
           {{- end -}}
-          {{- if not (has $eventKey (list "put" "post" "copy" "multipart" "delete" "delete-marker")) -}}
-            {{- fail (printf "objectBuckets.%s.notifications.%s is not a supported event (use put, post, copy, multipart, delete, or delete-marker)" $key $eventKey) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if kindIs "map" $events -}}
+        {{- range $eventKey := $eventOrder -}}
+          {{- $notification := index $events $eventKey | default dict -}}
+          {{- if not (kindIs "map" $notification) -}}
+            {{- fail (printf "objectBuckets.%s.notifications.events.%s must be a map" $key $eventKey) -}}
           {{- end -}}
           {{- if $notification.enabled -}}
             {{- if not $bucket.objectStore -}}
@@ -163,39 +171,120 @@ Call this from the loader to catch misconfigurations early.
               {{- fail (printf "objectBuckets.%s.objectStore.namespace is required when notifications are enabled" $key) -}}
             {{- end -}}
             {{- if not $.Values.kafka.cluster.enabled -}}
-              {{- fail (printf "objectBuckets.%s.notifications.%s requires kafka.cluster.enabled=true; notifications currently support only the chart-managed Kafka cluster (see issue #137)" $key $eventKey) -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s requires kafka.cluster.enabled=true; notifications currently support only the chart-managed Kafka cluster" $key $eventKey) -}}
             {{- end -}}
-            {{- if ne $.Values.kafka.cluster.auth.type "none" -}}
-              {{- fail (printf "objectBuckets.%s.notifications.%s requires kafka.cluster.auth.type=none; authenticated Kafka notifications are tracked in issue #137" $key $eventKey) -}}
+            {{- $authType := $.Values.kafka.cluster.auth.type | default "none" -}}
+            {{- $provider := $.Values.kafka.cluster.provider | default "strimzi" -}}
+            {{- $clusterTLS := $.Values.kafka.cluster.tls.enabled -}}
+            {{- $mechanism := $notification.mechanism | default "" -}}
+            {{- $userRef := $notification.userSecretRef | default dict -}}
+            {{- $passwordRef := $notification.passwordSecretRef | default dict -}}
+            {{- $userName := $userRef.name | default "" -}}
+            {{- $passwordName := $passwordRef.name | default "" -}}
+            {{- $useSSL := $notification.useSSL | default false -}}
+            {{- if eq $authType "none" -}}
+              {{- if or $mechanism $userName $passwordName -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s sets Kafka authentication fields but kafka.cluster.auth.type=none; enable SCRAM or remove mechanism/userSecretRef/passwordSecretRef" $key $eventKey) -}}
+              {{- end -}}
+            {{- else if eq $authType "scram" -}}
+              {{- if not (has $mechanism (list "PLAIN" "SCRAM-SHA-256" "SCRAM-SHA-512")) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.mechanism must be one of PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 (got %v)" $key $eventKey $mechanism) -}}
+              {{- end -}}
+              {{- $managedUserRef := and (eq $userName (include "ksvc.objectBucketKafkaAuthSecretName" $)) (eq ($userRef.key | default "user") "user") -}}
+              {{- $managedPasswordRef := and (eq $passwordName (include "ksvc.kafkaUserSecretName" $)) (eq ($passwordRef.key | default "password") "password") -}}
+              {{- if and (ne $mechanism "SCRAM-SHA-512") (or $managedUserRef $managedPasswordRef) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.mechanism=%s cannot use the managed Kafka user, which is SCRAM-SHA-512; set both userSecretRef and passwordSecretRef to custom Secrets or use SCRAM-SHA-512" $key $eventKey $mechanism) -}}
+              {{- end -}}
+              {{- if ne $managedUserRef $managedPasswordRef -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s mixes custom Secret references with the managed Kafka user; set both userSecretRef and passwordSecretRef to custom Secrets or leave both unset to use the managed SCRAM-SHA-512 user" $key $eventKey) -}}
+              {{- end -}}
+              {{- if and (eq $provider "strimzi") (ne $mechanism "SCRAM-SHA-512") -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.mechanism=%s is not supported for the chart-managed Strimzi listener, which only accepts SCRAM-SHA-512; set mechanism=SCRAM-SHA-512 or use kafka.cluster.provider=redpanda with custom Secret references" $key $eventKey $mechanism) -}}
+              {{- end -}}
             {{- end -}}
-            {{- if $.Values.kafka.cluster.tls.enabled -}}
-              {{- fail (printf "objectBuckets.%s.notifications.%s requires kafka.cluster.tls.enabled=false; TLS Kafka notifications are tracked in issue #137" $key $eventKey) -}}
+            {{- if $useSSL -}}
+              {{- if not $clusterTLS -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.useSSL=true requires kafka.cluster.tls.enabled=true" $key $eventKey) -}}
+              {{- end -}}
+            {{- else if and $clusterTLS (eq $provider "redpanda") -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.useSSL=false is not supported for Redpanda with kafka.cluster.tls.enabled=true; Redpanda exposes only the TLS listener, so set useSSL=true" $key $eventKey) -}}
             {{- end -}}
-            {{- if not $.Values.kafka.cluster.topics.create -}}
-              {{- fail (printf "objectBuckets.%s.notifications.%s requires kafka.cluster.topics.create=true so the chart can create the Kafka topic" $key $eventKey) -}}
+            {{- if and $notification.disableVerifySSL (not $useSSL) -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.disableVerifySSL requires useSSL=true" $key $eventKey) -}}
+            {{- end -}}
+            {{- if and $.Values.kafka.cluster.tls.enabled $.Values.kafka.cluster.tls.certManager.clientAuth -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s is not supported with kafka.cluster.tls.certManager.clientAuth=true; RGW needs a client certificate for mTLS" $key $eventKey) -}}
+            {{- end -}}
+            {{- if not $notification.sink -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.sink is required when the event is enabled" $key $eventKey) -}}
+            {{- end -}}
+            {{- $sinkSvc := index $.Values.services $notification.sink -}}
+            {{- if not $sinkSvc -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.sink references '%s' which does not exist in the services map" $key $eventKey $notification.sink) -}}
+            {{- end -}}
+            {{- if eq $sinkSvc.workload.type "Deployment" -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.sink references '%s' which uses workload.type: Deployment — a plain Kubernetes Service is not a Knative-addressable sink" $key $eventKey $notification.sink) -}}
+            {{- end -}}
+            {{- if hasKey $notification "partitions" -}}
+              {{- include "ksvc.validate.requireInteger" (dict "value" $notification.partitions "path" (printf "objectBuckets.%s.notifications.events.%s.partitions" $key $eventKey)) -}}
+              {{- if lt (int $notification.partitions) 1 -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.partitions must be >= 1 (got %d)" $key $eventKey (int $notification.partitions)) -}}
+              {{- end -}}
+            {{- end -}}
+            {{- include "ksvc.validate.requireInteger" (dict "value" $notification.consumers "path" (printf "objectBuckets.%s.notifications.events.%s.consumers" $key $eventKey)) -}}
+            {{- if lt (int $notification.consumers) 1 -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.consumers must be >= 1 (got %d)" $key $eventKey (int $notification.consumers)) -}}
             {{- end -}}
             {{- if $notification.topicName -}}
               {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $notification.topicName) -}}
-                {{- fail (printf "objectBuckets.%s.notifications.%s.topicName must be a DNS-1123 label" $key $eventKey) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.topicName must be a DNS-1123 label" $key $eventKey) -}}
+              {{- end -}}
+            {{- else -}}
+              {{- $rawTemplate := $notification.topicNameTemplate | default "" | toString -}}
+              {{- $templateRemainder := $rawTemplate | replace "{release}" "" | replace "{bucket}" "" | replace "{event}" "" | replace "{namespace}" "" -}}
+              {{- if or (contains "{" $templateRemainder) (contains "}" $templateRemainder) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.topicNameTemplate contains an unknown or unbalanced placeholder (allowed: {release}, {bucket}, {event}, {namespace}; got %q)" $key $eventKey $rawTemplate) -}}
               {{- end -}}
             {{- end -}}
             {{- $topicName := include "ksvc.objectBucketNotificationTopicName" (dict "root" $ "bucketKey" $key "eventKey" $eventKey) -}}
-            {{- if hasKey $notificationTopics $topicName -}}
-              {{- fail (printf "objectBuckets.%s.notifications.%s derives Kafka topic %s, which is already used by another notification" $key $eventKey $topicName) -}}
+            {{- if or (contains "{" $topicName) (contains "}" $topicName) -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.topicNameTemplate contains an unknown placeholder (resolved: %s)" $key $eventKey $topicName) -}}
             {{- end -}}
-            {{- $_ := set $notificationTopics $topicName true -}}
+            {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $topicName) -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s.topicNameTemplate resolves to %q, which must be a DNS-1123 label (lowercase letters, digits, and hyphens, starting and ending alphanumeric)" $key $eventKey $topicName) -}}
+            {{- end -}}
+            {{- if hasKey $notificationTopics $topicName -}}
+              {{- fail (printf "objectBuckets.%s.notifications.events.%s derives Kafka topic %s, which is already used by another notification" $key $eventKey $topicName) -}}
+            {{- end -}}
+            {{- $notificationTopicPath := printf "objectBuckets.%s.notifications.events.%s.topicNameTemplate" $key $eventKey -}}
+            {{- if $notification.topicName -}}
+              {{- $notificationTopicPath = printf "objectBuckets.%s.notifications.events.%s.topicName" $key $eventKey -}}
+            {{- end -}}
+            {{- $_ := set $notificationTopics $topicName $notificationTopicPath -}}
             {{- $filter := $notification.filter | default dict -}}
             {{- $keyFilters := $filter.keyFilters | default list -}}
             {{- $seenKeyFilters := dict -}}
+            {{- if $notification.prefix -}}
+              {{- if not (kindIs "string" $notification.prefix) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.prefix must be a string" $key $eventKey) -}}
+              {{- end -}}
+              {{- $_ := set $seenKeyFilters "prefix" true -}}
+            {{- end -}}
+            {{- if $notification.suffix -}}
+              {{- if not (kindIs "string" $notification.suffix) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.suffix must be a string" $key $eventKey) -}}
+              {{- end -}}
+              {{- $_ := set $seenKeyFilters "suffix" true -}}
+            {{- end -}}
             {{- range $keyFilter := $keyFilters -}}
               {{- if not (kindIs "map" $keyFilter) -}}
-                {{- fail (printf "objectBuckets.%s.notifications.%s.filter.keyFilters entries must be maps" $key $eventKey) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.filter.keyFilters entries must be maps" $key $eventKey) -}}
               {{- end -}}
               {{- if not (has $keyFilter.name (list "prefix" "suffix" "regex")) -}}
-                {{- fail (printf "objectBuckets.%s.notifications.%s.filter.keyFilters.name must be one of prefix, suffix, regex (got %v)" $key $eventKey $keyFilter.name) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.filter.keyFilters.name must be one of prefix, suffix, regex (got %v)" $key $eventKey $keyFilter.name) -}}
               {{- end -}}
               {{- if hasKey $seenKeyFilters $keyFilter.name -}}
-                {{- fail (printf "objectBuckets.%s.notifications.%s.filter.keyFilters contains duplicate name %s" $key $eventKey $keyFilter.name) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.filter.keyFilters contains duplicate name %s (prefix/suffix shortcuts also count)" $key $eventKey $keyFilter.name) -}}
               {{- end -}}
               {{- $_ := set $seenKeyFilters $keyFilter.name true -}}
             {{- end -}}
@@ -310,6 +399,21 @@ Call this from the loader to catch misconfigurations early.
     {{- if and $cluster.auth.username (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $cluster.auth.username)) -}}
       {{- fail (printf "kafka.cluster.auth.username must be a DNS-1123 label (got %v)" $cluster.auth.username) -}}
     {{- end -}}
+    {{- $clusterCM := $cluster.tls.certManager | default dict -}}
+    {{- if $clusterCM.clientAuth -}}
+      {{- if not $cluster.tls.enabled -}}
+        {{- fail "kafka.cluster.tls.certManager.clientAuth requires kafka.cluster.tls.enabled=true" -}}
+      {{- end -}}
+      {{- if not $clusterCM.enabled -}}
+        {{- fail "kafka.cluster.tls.certManager.clientAuth requires kafka.cluster.tls.certManager.enabled=true — the client certificate is issued by the chart-managed cert-manager chain" -}}
+      {{- end -}}
+      {{- if and (eq $cluster.provider "strimzi") (eq $cluster.auth.type "scram") -}}
+        {{- fail "kafka.cluster.tls.certManager.clientAuth is not supported with kafka.cluster.provider=strimzi and kafka.cluster.auth.type=scram — Strimzi listeners use SCRAM-SHA-512 authentication, not mTLS" -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if and $clusterCM.enabled (not $cluster.tls.enabled) -}}
+      {{- fail "kafka.cluster.tls.certManager.enabled requires kafka.cluster.tls.enabled=true" -}}
+    {{- end -}}
     {{- include "ksvc.validate.requireInteger" (dict "value" $cluster.topics.partitions "path" "kafka.cluster.topics.partitions") -}}
     {{- if lt (int $cluster.topics.partitions) 1 -}}
       {{- fail (printf "kafka.cluster.topics.partitions must be >= 1 (got %d)" (int $cluster.topics.partitions)) -}}
@@ -335,21 +439,47 @@ Call this from the loader to catch misconfigurations early.
     {{- if and $hasBroker (or (eq $cluster.auth.type "scram") $cluster.tls.enabled) (not .Values.kafka.broker.config.authSecretName) -}}
       {{- fail "kafka.broker.config.authSecretName is required when kafka.broker.enabled=true and the managed cluster uses SCRAM or TLS — the Broker needs a Secret with sasl.mechanism, user, password, security.protocol (and ca.crt for TLS)" -}}
     {{- end -}}
-    {{- $topicNames := dict -}}
+    {{- $topicOwners := dict -}}
     {{- range $key, $source := .Values.kafka.sources -}}
+      {{- $rawTopic := toString $source.topic -}}
+      {{- $normalized := $rawTopic -}}
       {{- if eq $cluster.provider "redpanda" -}}
         {{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $source.topic) -}}
           {{- fail (printf "kafka.sources.%s.topic must be a DNS-1123 subdomain for Redpanda (got %v)" $key $source.topic) -}}
         {{- end -}}
       {{- else -}}
-        {{- $sanitized := include "ksvc.kafkaTopicName" $source.topic -}}
-        {{- if hasKey $topicNames $sanitized -}}
-          {{- if ne (index $topicNames $sanitized) $source.topic -}}
-            {{- fail (printf "kafka.sources.%s.topic sanitizes to '%s', which collides with topic '%s'" $key $sanitized (index $topicNames $sanitized)) -}}
+        {{- $normalized = include "ksvc.kafkaTopicName" $source.topic -}}
+      {{- end -}}
+      {{- $path := printf "kafka.sources.%s.topic" $key -}}
+      {{- $isSyntheticSource := and (kindIs "map" $source) (eq (index $source "_ksvcSyntheticNotificationSource" | default false) true) -}}
+      {{- if $isSyntheticSource -}}
+        {{- $path = index $notificationTopics $rawTopic | default $path -}}
+      {{- end -}}
+      {{- if hasKey $topicOwners $normalized -}}
+        {{- $existing := index $topicOwners $normalized -}}
+        {{- if ne $existing.raw $rawTopic -}}
+          {{- if and (hasPrefix "kafka.sources." $existing.path) (hasPrefix "kafka.sources." $path) -}}
+            {{- fail (printf "kafka.sources.%s.topic sanitizes to '%s', which collides with topic '%s'" $key $normalized $existing.raw) -}}
+          {{- else -}}
+            {{- fail (printf "Kafka topic collision: %s ('%s') and %s ('%s') both resolve to KafkaTopic name '%s'; use distinct topic names" $existing.path $existing.raw $path $rawTopic $normalized) -}}
           {{- end -}}
-        {{- else -}}
-          {{- $_ := set $topicNames $sanitized $source.topic -}}
         {{- end -}}
+      {{- else -}}
+        {{- $_ := set $topicOwners $normalized (dict "raw" $rawTopic "path" $path) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $rawTopic, $path := $notificationTopics -}}
+      {{- $normalized := $rawTopic -}}
+      {{- if ne $cluster.provider "redpanda" -}}
+        {{- $normalized = include "ksvc.kafkaTopicName" $rawTopic -}}
+      {{- end -}}
+      {{- if hasKey $topicOwners $normalized -}}
+        {{- $existing := index $topicOwners $normalized -}}
+        {{- if ne $existing.raw $rawTopic -}}
+          {{- fail (printf "Kafka topic collision: %s ('%s') and %s ('%s') both resolve to KafkaTopic name '%s'; use distinct topic names" $existing.path $existing.raw $path $rawTopic $normalized) -}}
+        {{- end -}}
+      {{- else -}}
+        {{- $_ := set $topicOwners $normalized (dict "raw" $rawTopic "path" $path) -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
@@ -370,7 +500,14 @@ Call this from the loader to catch misconfigurations early.
   {{- /* kafka source sink validation */ -}}
   {{- if and .Values.kafka .Values.kafka.sources -}}
     {{- range $key, $source := .Values.kafka.sources -}}
-      {{- if $hasBroker -}}
+      {{- if hasKey $source "partitions" -}}
+        {{- include "ksvc.validate.requireInteger" (dict "value" $source.partitions "path" (printf "kafka.sources.%s.partitions" $key)) -}}
+        {{- if lt (int $source.partitions) 1 -}}
+          {{- fail (printf "kafka.sources.%s.partitions must be >= 1 (got %d)" $key (int $source.partitions)) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $sourceHasBroker := and $hasBroker (not $source.bypassBroker) -}}
+      {{- if $sourceHasBroker -}}
         {{- if $source.sink -}}
           {{- fail (printf "kafka.sources.%s.sink must not be set when kafka.broker.enabled=true — sources sink to the broker; remove sink or disable the broker" $key) -}}
         {{- end -}}
@@ -425,13 +562,8 @@ Call this from the loader to catch misconfigurations early.
         {{- if and (not $tls.caCertSecret) (not $managed) -}}
           {{- fail (printf "kafka.sources.%s.net.tls.caCertSecret is required when net.tls.enabled=true and kafka.cluster is not enabled" $key) -}}
         {{- end -}}
-        {{- if not $sasl.enabled -}}
-          {{- if not $tls.certSecret -}}
-            {{- fail (printf "kafka.sources.%s.net.tls.certSecret is required for TLS-only (mTLS) KafkaSource; set net.sasl.enabled=true for SASL_SSL or provide certSecret/keySecret" $key) -}}
-          {{- end -}}
-          {{- if not $tls.keySecret -}}
-            {{- fail (printf "kafka.sources.%s.net.tls.keySecret is required for TLS-only (mTLS) KafkaSource; set net.sasl.enabled=true for SASL_SSL or provide certSecret/keySecret" $key) -}}
-          {{- end -}}
+        {{- if or (and $tls.certSecret (not $tls.keySecret)) (and $tls.keySecret (not $tls.certSecret)) -}}
+          {{- fail (printf "kafka.sources.%s.net.tls requires both certSecret and keySecret for mTLS, or neither for server-authenticated TLS" $key) -}}
         {{- end -}}
       {{- end -}}
       {{- if $sasl.enabled -}}

@@ -1,0 +1,840 @@
+suite: managed Kafka TLS tests
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should render the cert-manager CA chain for a managed Strimzi cluster
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+    asserts:
+      - equal:
+          path: spec
+          value:
+            selfSigned: {}
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-selfsigned
+      - equal:
+          path: kind
+          value: Certificate
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.isCA
+          value: true
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.secretName
+          value: test-release-kafka-ca
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.ca.secretName
+          value: test-release-kafka-ca
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca-issuer
+
+  - it: should wire the cert-manager CA into Strimzi
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+    documentSelector:
+      path: kind
+      value: Kafka
+    asserts:
+      - equal:
+          path: spec.clusterCa.type
+          value: cert-manager
+      - equal:
+          path: spec.clusterCa.generateCertificateAuthority
+          value: false
+      - equal:
+          path: spec.clusterCa.certManager.issuerRef.name
+          value: test-release-kafka-ca-issuer
+      - equal:
+          path: spec.clusterCa.certManager.issuerRef.kind
+          value: Issuer
+      - equal:
+          path: spec.clusterCa.certManager.caCertRef.secretName
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.clusterCa.certManager.caCertRef.certificate
+          value: ca.crt
+      - notExists:
+          path: spec.clientsCa
+      - contains:
+          path: spec.kafka.listeners
+          content:
+            name: tls
+            port: 9093
+            type: internal
+            tls: true
+
+  - it: should wire the cert-manager CA into Redpanda
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+    documentSelector:
+      path: kind
+      value: Redpanda
+    asserts:
+      - equal:
+          path: spec.clusterSpec.tls.enabled
+          value: true
+      - equal:
+          path: spec.clusterSpec.tls.certs.default.issuerRef.name
+          value: test-release-kafka-ca-issuer
+      - equal:
+          path: spec.clusterSpec.tls.certs.default.issuerRef.kind
+          value: Issuer
+      - equal:
+          path: spec.clusterSpec.tls.certs.default.applyInternalDNSNames
+          value: true
+      - equal:
+          path: spec.clusterSpec.tls.certs.default.caEnabled
+          value: true
+      - equal:
+          path: spec.clusterSpec.listeners.kafka.port
+          value: 9093
+      - equal:
+          path: spec.clusterSpec.listeners.kafka.tls.enabled
+          value: true
+      - equal:
+          path: spec.clusterSpec.listeners.kafka.tls.cert
+          value: default
+
+  - it: should default to Strimzi's native CA when cert-manager is not enabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+    asserts:
+      - notExists:
+          path: spec.clusterCa
+        documentSelector:
+          path: kind
+          value: Kafka
+      - hasDocuments:
+          count: 3
+
+  - it: should add the managed CA to KafkaSources when TLS is enabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+    documentSelector:
+      path: kind
+      value: KafkaSource
+    asserts:
+      - equal:
+          path: spec.net.tls.enable
+          value: true
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.key
+          value: ca.crt
+
+  - it: should use the native CA Secret when cert-manager is disabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: false
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+    documentSelector:
+      path: kind
+      value: KafkaSource
+    asserts:
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.name
+          value: test-release-kafka-cluster-ca-cert
+
+  - it: should issue a client certificate when clientAuth is enabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+    documentSelector:
+      path: metadata.name
+      value: test-release-kafka-client
+    asserts:
+      - equal:
+          path: kind
+          value: Certificate
+      - equal:
+          path: spec.secretName
+          value: test-release-kafka-client-tls
+      - equal:
+          path: spec.issuerRef.name
+          value: test-release-kafka-ca-issuer
+      - equal:
+          path: spec.kafka.listeners[1].authentication.type
+          value: tls
+        documentSelector:
+          path: kind
+          value: Kafka
+
+  - it: should enable Redpanda client authentication on the Kafka listener
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+    documentSelector:
+      path: kind
+      value: Redpanda
+    asserts:
+      - equal:
+          path: spec.clusterSpec.listeners.kafka.tls.requireClientAuth
+          value: true
+
+  - it: should configure Strimzi clientsCa and listener mTLS when clientAuth is enabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+    documentSelector:
+      path: kind
+      value: Kafka
+    asserts:
+      - equal:
+          path: spec.clientsCa.type
+          value: cert-manager
+      - equal:
+          path: spec.clientsCa.generateCertificateAuthority
+          value: false
+      - equal:
+          path: spec.clientsCa.certManager.issuerRef.name
+          value: test-release-kafka-ca-issuer
+      - equal:
+          path: spec.clientsCa.certManager.issuerRef.kind
+          value: Issuer
+      - equal:
+          path: spec.clientsCa.certManager.caCertRef.secretName
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.clientsCa.certManager.caCertRef.certificate
+          value: ca.crt
+      - equal:
+          path: spec.kafka.listeners[1].name
+          value: tls
+      - equal:
+          path: spec.kafka.listeners[1].authentication.type
+          value: tls
+
+  - it: should wire the managed client certificate into KafkaSources when clientAuth is enabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+    documentSelector:
+      path: kind
+      value: KafkaSource
+    asserts:
+      - equal:
+          path: spec.net.tls.enable
+          value: true
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.net.tls.cert.secretKeyRef.name
+          value: test-release-kafka-client-tls
+      - equal:
+          path: spec.net.tls.cert.secretKeyRef.key
+          value: tls.crt
+      - equal:
+          path: spec.net.tls.key.secretKeyRef.name
+          value: test-release-kafka-client-tls
+      - equal:
+          path: spec.net.tls.key.secretKeyRef.key
+          value: tls.key
+
+  - it: should reject notifications with clientAuth using the validator error
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+      objectBuckets.uploads.storageClassName: ceph-bucket
+      objectBuckets.uploads.objectStore.name: ceph-objectstore
+      objectBuckets.uploads.objectStore.namespace: rook-ceph
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.sink: api
+      objectBuckets.uploads.notifications.events.put.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put is not supported with kafka.cluster.tls.certManager.clientAuth=true; RGW needs a client certificate for mTLS"
+
+  - it: should reject clientAuth without TLS
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.cluster.tls.certManager.clientAuth requires kafka.cluster.tls.enabled=true"
+
+  - it: should reject clientAuth without cert-manager
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: false
+      kafka.cluster.tls.certManager.clientAuth: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.cluster.tls.certManager.clientAuth requires kafka.cluster.tls.certManager.enabled=true — the client certificate is issued by the chart-managed cert-manager chain"
+
+  - it: should reject clientAuth with Strimzi SCRAM
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.auth.type: scram
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.cluster.tls.certManager.clientAuth is not supported with kafka.cluster.provider=strimzi and kafka.cluster.auth.type=scram — Strimzi listeners use SCRAM-SHA-512 authentication, not mTLS"
+
+  - it: should reject a keySecret-only mTLS override when clientAuth is enabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+      kafka.sources.events.net.tls.keySecret: custom-client-key
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.sources.events.net.tls requires both certSecret and keySecret for mTLS, or neither for server-authenticated TLS"
+
+  - it: should reject a certSecret-only mTLS override when clientAuth is enabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+      kafka.sources.events.net.tls.certSecret: custom-client-cert
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.sources.events.net.tls requires both certSecret and keySecret for mTLS, or neither for server-authenticated TLS"
+
+  - it: should auto-fill both certSecret and keySecret when clientAuth is enabled and neither is set
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+    documentSelector:
+      path: kind
+      value: KafkaSource
+    asserts:
+      - equal:
+          path: spec.net.tls.cert.secretKeyRef.name
+          value: test-release-kafka-client-tls
+      - equal:
+          path: spec.net.tls.key.secretKeyRef.name
+          value: test-release-kafka-client-tls
+
+  - it: should use an external issuerRef without rendering a self-signed Issuer
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.issuerRef.kind: ClusterIssuer
+      kafka.cluster.tls.certManager.issuerRef.group: cert-manager.example.io
+    asserts:
+      - not: true
+        containsDocument:
+          kind: Issuer
+          apiVersion: cert-manager.io/v1
+          name: test-release-kafka-selfsigned
+      - equal:
+          path: spec.issuerRef.name
+          value: external-issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.kind
+          value: ClusterIssuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.group
+          value: cert-manager.example.io
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.clusterCa.certManager.issuerRef.name
+          value: test-release-kafka-ca-issuer
+        documentSelector:
+          path: kind
+          value: Kafka
+      - equal:
+          path: spec.clusterCa.certManager.issuerRef.kind
+          value: Issuer
+        documentSelector:
+          path: kind
+          value: Kafka
+      - equal:
+          path: spec.clusterCa.certManager.caCertRef.secretName
+          value: test-release-kafka-ca
+        documentSelector:
+          path: kind
+          value: Kafka
+
+  - it: should use an external issuerRef for the Redpanda CA certificate
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.issuerRef.kind: Issuer
+      kafka.cluster.tls.certManager.issuerRef.group: cert-manager.example.io
+    asserts:
+      - not: true
+        containsDocument:
+          kind: Issuer
+          apiVersion: cert-manager.io/v1
+          name: test-release-kafka-selfsigned
+      - equal:
+          path: spec.issuerRef.name
+          value: external-issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.kind
+          value: Issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.group
+          value: cert-manager.example.io
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.clusterSpec.tls.certs.default.issuerRef.name
+          value: test-release-kafka-ca-issuer
+        documentSelector:
+          path: kind
+          value: Redpanda
+
+  - it: should honor caSecretName and caIssuerName overrides for Strimzi and KafkaSources
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.caSecretName: custom-kafka-ca
+      kafka.cluster.tls.certManager.caIssuerName: custom-kafka-ca-issuer
+      kafka.cluster.tls.certManager.clientAuth: true
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+    documentSelector:
+      path: metadata.name
+      value: custom-kafka-ca-issuer
+    asserts:
+      - equal:
+          path: kind
+          value: Issuer
+      - equal:
+          path: metadata.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.ca.secretName
+          value: custom-kafka-ca
+
+  - it: should use caSecretName and caIssuerName overrides in Strimzi broker certificates
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.caSecretName: custom-kafka-ca
+      kafka.cluster.tls.certManager.caIssuerName: custom-kafka-ca-issuer
+      kafka.cluster.tls.certManager.clientAuth: true
+    documentSelector:
+      path: kind
+      value: Kafka
+    asserts:
+      - equal:
+          path: spec.clusterCa.certManager.issuerRef.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.clusterCa.certManager.caCertRef.secretName
+          value: custom-kafka-ca
+      - equal:
+          path: spec.clientsCa.certManager.issuerRef.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.clientsCa.certManager.caCertRef.secretName
+          value: custom-kafka-ca
+
+  - it: should use caSecretName and caIssuerName overrides in certificate and KafkaSource references
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.issuerRef.name: external-issuer
+      kafka.cluster.tls.certManager.caSecretName: custom-kafka-ca
+      kafka.cluster.tls.certManager.caIssuerName: custom-kafka-ca-issuer
+      kafka.cluster.tls.certManager.clientAuth: true
+      kafka.sources.events.topic: events
+      kafka.sources.events.sink: api
+      kafka.sources.events.net.tls.enabled: true
+    asserts:
+      - equal:
+          path: spec.secretName
+          value: custom-kafka-ca
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.name
+          value: external-issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.issuerRef.name
+          value: custom-kafka-ca-issuer
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-client
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.name
+          value: custom-kafka-ca
+        documentSelector:
+          path: kind
+          value: KafkaSource
+
+  - it: should use caSecretName and caIssuerName overrides for Redpanda
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.caSecretName: custom-kafka-ca
+      kafka.cluster.tls.certManager.caIssuerName: custom-kafka-ca-issuer
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-kafka-ca-issuer
+        documentSelector:
+          path: metadata.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.ca.secretName
+          value: custom-kafka-ca
+        documentSelector:
+          path: metadata.name
+          value: custom-kafka-ca-issuer
+      - equal:
+          path: spec.secretName
+          value: custom-kafka-ca
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-ca
+      - equal:
+          path: spec.clusterSpec.tls.certs.default.issuerRef.name
+          value: custom-kafka-ca-issuer
+        documentSelector:
+          path: kind
+          value: Redpanda
+
+  - it: should reject certManager without TLS
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.cluster.tls.certManager.enabled requires kafka.cluster.tls.enabled=true"
+
+  - it: should hash long cert-manager names and cap commonNames for a 55-character fullname
+    set:
+      global.fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+    asserts:
+      - equal:
+          path: kind
+          value: Issuer
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-ecbd9cbe
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-ecbd9cbe
+      - equal:
+          path: kind
+          value: Certificate
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-e9ecaeaf
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-e9ecaeaf
+      - equal:
+          path: spec.secretName
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-e9ecaeaf
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-e9ecaeaf
+      - matchRegex:
+          path: spec.secretName
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-e9ecaeaf
+      - equal:
+          path: spec.commonName
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-e9ecaeaf
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-e9ecaeaf
+      - matchRegex:
+          path: spec.commonName
+          pattern: "^.{1,64}$"
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-e9ecaeaf
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-651c9978
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-651c9978
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-651c9978
+      - equal:
+          path: spec.ca.secretName
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-e9ecaeaf
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-651c9978
+      - equal:
+          path: kind
+          value: Certificate
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-c8c6f56c
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-c8c6f56c
+      - equal:
+          path: spec.secretName
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-5bb8e1dd
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-c8c6f56c
+      - matchRegex:
+          path: spec.secretName
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-c8c6f56c
+      - equal:
+          path: spec.commonName
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-c8c6f56c
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-c8c6f56c
+      - matchRegex:
+          path: spec.commonName
+          pattern: "^.{1,64}$"
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-c8c6f56c
+      - equal:
+          path: spec.issuerRef.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-651c9978
+        documentSelector:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-c8c6f56c
+
+  - it: should hash long cert-manager names and cap commonNames for a 63-character fullname
+    set:
+      global.fullnameOverride: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+    asserts:
+      - equal:
+          path: kind
+          value: Issuer
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-a5ebf0f7
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-a5ebf0f7
+      - equal:
+          path: kind
+          value: Certificate
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bd8b64bc
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bd8b64bc
+      - equal:
+          path: spec.secretName
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bd8b64bc
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bd8b64bc
+      - matchRegex:
+          path: spec.secretName
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bd8b64bc
+      - equal:
+          path: spec.commonName
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bd8b64bc
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bd8b64bc
+      - matchRegex:
+          path: spec.commonName
+          pattern: "^.{1,64}$"
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bd8b64bc
+      - equal:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-67d929d4
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-67d929d4
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-67d929d4
+      - equal:
+          path: spec.ca.secretName
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-bd8b64bc
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-67d929d4
+      - equal:
+          path: kind
+          value: Certificate
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-555abb01
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-555abb01
+      - equal:
+          path: spec.secretName
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-0e89a08e
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-555abb01
+      - matchRegex:
+          path: spec.secretName
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-555abb01
+      - equal:
+          path: spec.commonName
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-555abb01
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-555abb01
+      - matchRegex:
+          path: spec.commonName
+          pattern: "^.{1,64}$"
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-555abb01
+      - equal:
+          path: spec.issuerRef.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-67d929d4
+        documentSelector:
+          path: metadata.name
+          value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-555abb01

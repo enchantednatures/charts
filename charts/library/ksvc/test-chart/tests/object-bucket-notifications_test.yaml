@@ -3,9 +3,12 @@ templates:
   - templates/common.yaml
 set:
   services.api.image.repository: test/image
+  services.worker.image.repository: test/image
   objectBuckets.uploads.storageClassName: ceph-bucket
   objectBuckets.uploads.objectStore.name: ceph-objectstore
   objectBuckets.uploads.objectStore.namespace: rook-ceph
+  objectBuckets.uploads.notifications.sink: api
+  objectBuckets.uploads.notifications.events.delete.enabled: false
 release:
   name: test-release
   namespace: test-ns
@@ -15,36 +18,220 @@ tests:
       kafka.cluster.enabled: true
     asserts:
       - hasDocuments:
-          count: 4
+          count: 5
 
-  - it: should render nothing for a disabled notification
+  - it: should render nothing for a disabled legacy notification
     set:
       kafka.cluster.enabled: true
       objectBuckets.uploads.notifications.put.enabled: false
     asserts:
       - hasDocuments:
-          count: 4
+          count: 5
 
-  - it: should label the ObjectBucketClaim for each enabled notification
+  - it: should render put and delete when both are enabled
     set:
       kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
-      objectBuckets.uploads.notifications.delete.enabled: true
-    documentSelector:
-      path: kind
-      value: ObjectBucketClaim
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.sink: api
+      objectBuckets.uploads.notifications.events.delete.enabled: true
     asserts:
       - equal:
           path: metadata.labels["bucket-notification-test-release-uploads-put"]
           value: test-release-uploads-put
+        documentSelector:
+          path: kind
+          value: ObjectBucketClaim
       - equal:
           path: metadata.labels["bucket-notification-test-release-uploads-delete"]
           value: test-release-uploads-delete
+        documentSelector:
+          path: kind
+          value: ObjectBucketClaim
+      - notExists:
+          path: metadata.labels["bucket-notification-test-release-uploads-post"]
+        documentSelector:
+          path: kind
+          value: ObjectBucketClaim
+
+  - it: should keep legacy top-level notification entries working
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.put.prefix: uploads/
+    documentSelector:
+      path: kind
+      value: CephBucketNotification
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-uploads-put
+      - equal:
+          path: spec.events[0]
+          value: s3:ObjectCreated:Put
+      - equal:
+          path: spec.filter.keyFilters[0].name
+          value: prefix
+      - equal:
+          path: spec.filter.keyFilters[0].value
+          value: uploads/
+
+  - it: should merge legacy notification fields with notifications.events
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.put.prefix: uploads/
+      objectBuckets.uploads.notifications.put.filter.keyFilters:
+        - name: suffix
+          value: .tmp
+      objectBuckets.uploads.notifications.events.put.sink: api
+    asserts:
+      - equal:
+          path: spec.filter.keyFilters[0].name
+          value: prefix
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: spec.filter.keyFilters[0].value
+          value: uploads/
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: spec.filter.keyFilters[1].name
+          value: suffix
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: spec.filter.keyFilters[1].value
+          value: .tmp
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: metadata.name
+          value: test-release-s3-uploads-put-kafka-source
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.sink.ref.name
+          value: test-release-api
+        documentSelector:
+          path: kind
+          value: KafkaSource
+
+  - it: should let notifications.events override conflicting legacy notification fields
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.put.sink: worker
+      objectBuckets.uploads.notifications.put.prefix: legacy/
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.prefix: events/
+    asserts:
+      - equal:
+          path: spec.filter.keyFilters[0].value
+          value: events/
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: spec.sink.ref.name
+          value: test-release-api
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - notEqual:
+          path: spec.sink.ref.name
+          value: test-release-worker
+        documentSelector:
+          path: kind
+          value: KafkaSource
+
+  - it: should render one source per enabled event with its own partition count and filter
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.partitions: 4
+      objectBuckets.uploads.notifications.events.put.prefix: uploads/
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.delete.enabled: true
+      objectBuckets.uploads.notifications.events.delete.partitions: 1
+      objectBuckets.uploads.notifications.events.delete.suffix: .log
+      objectBuckets.uploads.notifications.events.delete.sink: worker
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-uploads-put
+        documentSelector:
+          path: spec.partitions
+          value: 4
+      - equal:
+          path: spec.partitions
+          value: 4
+        documentSelector:
+          path: spec.partitions
+          value: 4
+      - equal:
+          path: metadata.name
+          value: test-release-uploads-delete
+        documentSelector:
+          path: spec.partitions
+          value: 1
+      - equal:
+          path: spec.partitions
+          value: 1
+        documentSelector:
+          path: spec.partitions
+          value: 1
+      - equal:
+          path: spec.filter.keyFilters[0].name
+          value: prefix
+        documentSelector:
+          path: spec.topic
+          value: test-release-uploads-put
+      - equal:
+          path: spec.filter.keyFilters[0].name
+          value: suffix
+        documentSelector:
+          path: spec.topic
+          value: test-release-uploads-delete
+      - equal:
+          path: spec.sink.ref.name
+          value: test-release-api
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-put-kafka-source
+      - equal:
+          path: spec.sink.ref.name
+          value: test-release-worker
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-delete-kafka-source
+
+  - it: should honour a per-event topicNameTemplate
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "{namespace}-{bucket}-{event}-queue"
+    documentSelector:
+      path: kind
+      value: CephBucketTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-ns-uploads-put-queue
 
   - it: should render a CephBucketTopic pointing at the managed Strimzi cluster
     set:
       kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
     documentSelector:
       path: kind
       value: CephBucketTopic
@@ -81,17 +268,62 @@ tests:
       - isNull:
           path: spec.endpoint.kafka.userSecretRef
 
+  - it: should set TLS flags on the CephBucketTopic when the managed cluster uses TLS
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+    documentSelector:
+      path: kind
+      value: CephBucketTopic
+    asserts:
+      - equal:
+          path: spec.endpoint.kafka.uri
+          value: kafka://test-release-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9093
+      - equal:
+          path: spec.endpoint.kafka.useSSL
+          value: true
+      - equal:
+          path: spec.endpoint.kafka.disableVerifySSL
+          value: true
+
+  - it: should add the native CA Secret to notification KafkaSources when TLS is enabled
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+    documentSelector:
+      path: kind
+      value: KafkaSource
+    asserts:
+      - equal:
+          path: spec.net.tls.enable
+          value: true
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.name
+          value: test-release-kafka-cluster-ca-cert
+      - equal:
+          path: spec.net.tls.caCert.secretKeyRef.key
+          value: ca.crt
+
   - it: should render a CephBucketNotification with the mapped event and filter
     set:
       kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
-      objectBuckets.uploads.notifications.put.filter.keyFilters:
-        - name: prefix
-          value: uploads/
-      objectBuckets.uploads.notifications.put.filter.metadataFilters:
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.prefix: uploads/
+      objectBuckets.uploads.notifications.events.put.filter.keyFilters:
+        - name: regex
+          value: ".*\\.json$"
+      objectBuckets.uploads.notifications.events.put.filter.metadataFilters:
         - name: x-amz-meta-color
           value: blue
-      objectBuckets.uploads.notifications.put.filter.tagFilters:
+      objectBuckets.uploads.notifications.events.put.filter.tagFilters:
         - name: project
           value: brown
     documentSelector:
@@ -114,109 +346,73 @@ tests:
           path: spec.filter.keyFilters[0].value
           value: uploads/
       - equal:
+          path: spec.filter.keyFilters[1].name
+          value: regex
+      - equal:
           path: spec.filter.metadataFilters[0].name
           value: x-amz-meta-color
       - equal:
           path: spec.filter.tagFilters[0].name
           value: project
 
-  - it: should map the put event
+  - it: should map every supported event
     set:
       kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
-    documentSelector:
-      path: kind
-      value: CephBucketNotification
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.sink: api
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.post.enabled: true
+      objectBuckets.uploads.notifications.events.copy.enabled: true
+      objectBuckets.uploads.notifications.events.multipart.enabled: true
+      objectBuckets.uploads.notifications.events.delete.enabled: true
+      objectBuckets.uploads.notifications.events.delete-marker.enabled: true
     asserts:
-      - equal:
-          path: metadata.name
-          value: test-release-uploads-put
       - equal:
           path: spec.events[0]
           value: s3:ObjectCreated:Put
-
-  - it: should map the post event
-    set:
-      kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.post.enabled: true
-    documentSelector:
-      path: kind
-      value: CephBucketNotification
-    asserts:
-      - equal:
-          path: metadata.name
-          value: test-release-uploads-post
+        documentSelector:
+          path: spec.topic
+          value: test-release-uploads-put
       - equal:
           path: spec.events[0]
           value: s3:ObjectCreated:Post
-
-  - it: should map the copy event
-    set:
-      kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.copy.enabled: true
-    documentSelector:
-      path: kind
-      value: CephBucketNotification
-    asserts:
-      - equal:
-          path: metadata.name
-          value: test-release-uploads-copy
+        documentSelector:
+          path: spec.topic
+          value: test-release-uploads-post
       - equal:
           path: spec.events[0]
           value: s3:ObjectCreated:Copy
-
-  - it: should map the multipart event
-    set:
-      kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.multipart.enabled: true
-    documentSelector:
-      path: kind
-      value: CephBucketNotification
-    asserts:
-      - equal:
-          path: metadata.name
-          value: test-release-uploads-multipart
+        documentSelector:
+          path: spec.topic
+          value: test-release-uploads-copy
       - equal:
           path: spec.events[0]
           value: s3:ObjectCreated:CompleteMultipartUpload
-
-  - it: should map the delete event
-    set:
-      kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.delete.enabled: true
-    documentSelector:
-      path: kind
-      value: CephBucketNotification
-    asserts:
-      - equal:
-          path: metadata.name
-          value: test-release-uploads-delete
+        documentSelector:
+          path: spec.topic
+          value: test-release-uploads-multipart
       - equal:
           path: spec.events[0]
           value: s3:ObjectRemoved:Delete
-
-  - it: should map the delete-marker event
-    set:
-      kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.delete-marker.enabled: true
-    documentSelector:
-      path: kind
-      value: CephBucketNotification
-    asserts:
-      - equal:
-          path: metadata.name
-          value: test-release-uploads-delete-marker
+        documentSelector:
+          path: spec.topic
+          value: test-release-uploads-delete
       - equal:
           path: spec.events[0]
           value: s3:ObjectRemoved:DeleteMarkerCreated
+        documentSelector:
+          path: spec.topic
+          value: test-release-uploads-delete-marker
 
   - it: should render persistent, opaqueData, and ackLevel on the topic
     set:
       kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
-      objectBuckets.uploads.notifications.put.persistent: true
-      objectBuckets.uploads.notifications.put.opaqueData: tenant-a
-      objectBuckets.uploads.notifications.put.ackLevel: none
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.persistent: true
+      objectBuckets.uploads.notifications.events.put.opaqueData: tenant-a
+      objectBuckets.uploads.notifications.events.put.ackLevel: none
     documentSelector:
       path: kind
       value: CephBucketTopic
@@ -231,10 +427,13 @@ tests:
           path: spec.endpoint.kafka.ackLevel
           value: none
 
-  - it: should render a KafkaTopic on the managed cluster
+  - it: should render a KafkaTopic with the event partition count
     set:
       kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.partitions: 6
     documentSelector:
       path: kind
       value: KafkaTopic
@@ -247,16 +446,16 @@ tests:
           value: test-release-kafka
       - equal:
           path: spec.partitions
-          value: 3
-      - equal:
-          path: spec.replicas
-          value: 3
+          value: 6
 
   - it: should render a Redpanda Topic on the managed Redpanda cluster
     set:
       kafka.cluster.enabled: true
       kafka.cluster.provider: redpanda
-      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.partitions: 2
     documentSelector:
       path: kind
       value: Topic
@@ -272,16 +471,15 @@ tests:
           value: test-release-kafka
       - equal:
           path: spec.partitions
-          value: 3
-      - equal:
-          path: spec.replicationFactor
-          value: 3
+          value: 2
 
   - it: should accept an explicit topicName override
     set:
       kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
-      objectBuckets.uploads.notifications.put.topicName: custom-upload-events
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicName: custom-upload-events
     asserts:
       - equal:
           path: metadata.name
@@ -312,7 +510,9 @@ tests:
     set:
       kafka.cluster.enabled: true
       kafka.sources: {}
-      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
     documentSelector:
       path: kind
       value: KafkaTopic
@@ -321,11 +521,143 @@ tests:
           path: metadata.name
           value: test-release-uploads-put
 
+  - it: should forward per-event consumers, delivery, and DLQ settings to the synthetic KafkaSource
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.consumers: 4
+      objectBuckets.uploads.notifications.events.put.delivery.retry: 9
+      objectBuckets.uploads.notifications.events.put.delivery.backoffPolicy: linear
+      objectBuckets.uploads.notifications.events.put.delivery.backoffDelay: PT30S
+      objectBuckets.uploads.notifications.events.put.dlq.enabled: true
+      objectBuckets.uploads.notifications.events.put.dlq.image.repository: ghcr.io/example/dlq
+      objectBuckets.uploads.notifications.events.put.dlq.image.tag: v2.0.0
+    asserts:
+      - equal:
+          path: spec.consumers
+          value: 4
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.delivery.retry
+          value: 9
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.delivery.backoffPolicy
+          value: linear
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.delivery.backoffDelay
+          value: PT30S
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.delivery.deadLetterSink.ref.name
+          value: test-release-s3-uploads-put-dlq
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: kind
+          value: Service
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-put-dlq
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/example/dlq:v2.0.0
+        documentSelector:
+          path: metadata.name
+          value: test-release-s3-uploads-put-dlq
+
+  - it: should hash the synthetic notification DLQ Service name via ksvc.notificationKafkaDlqName for a long fullname
+    set:
+      global.fullnameOverride: fffffffffffffffffffffffffffffffffffffffffffffffffffff
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.dlq.enabled: true
+    asserts:
+      - equal:
+          path: spec.delivery.deadLetterSink.ref.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-363f60c6
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - matchRegex:
+          path: spec.delivery.deadLetterSink.ref.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: kind
+          value: Service
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-363f60c6
+
+  - it: should fail when notifications is not a map
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications: invalid
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications must be a map"
+
+  - it: should fail when a legacy notification event is not a map
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.put: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.put must be a map"
+
+  - it: should fail when an events entry is not a map
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.events.put: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put must be a map"
+
+  - it: should fail when an enabled event has no sink
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.sink: ""
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.delete.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.sink is required when the event is enabled"
+
+  - it: should fail when the sink references an unknown service
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: missing
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.sink references 'missing' which does not exist in the services map"
+
   - it: should fail when notifications are enabled without objectStore.name
     set:
       kafka.cluster.enabled: true
       objectBuckets.uploads.objectStore.name: ""
-      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
     asserts:
       - failedTemplate:
           errorMessage: "objectBuckets.uploads.objectStore.name is required when notifications are enabled"
@@ -334,7 +666,9 @@ tests:
     set:
       kafka.cluster.enabled: true
       objectBuckets.uploads.objectStore.namespace: ""
-      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
     asserts:
       - failedTemplate:
           errorMessage: "objectBuckets.uploads.objectStore.namespace is required when notifications are enabled"
@@ -342,57 +676,237 @@ tests:
   - it: should fail when the managed Kafka cluster is disabled
     set:
       kafka.cluster.enabled: false
-      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
     asserts:
       - failedTemplate:
-          errorMessage: "objectBuckets.uploads.notifications.put requires kafka.cluster.enabled=true; notifications currently support only the chart-managed Kafka cluster (see issue #137)"
+          errorMessage: "objectBuckets.uploads.notifications.events.put requires kafka.cluster.enabled=true; notifications currently support only the chart-managed Kafka cluster"
 
-  - it: should fail when Kafka auth is enabled
-    set:
-      kafka.cluster.enabled: true
-      kafka.cluster.auth.type: scram
-      objectBuckets.uploads.notifications.put.enabled: true
-    asserts:
-      - failedTemplate:
-          errorMessage: "objectBuckets.uploads.notifications.put requires kafka.cluster.auth.type=none; authenticated Kafka notifications are tracked in issue #137"
-
-  - it: should fail when Kafka TLS is enabled
-    set:
-      kafka.cluster.enabled: true
-      kafka.cluster.tls.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
-    asserts:
-      - failedTemplate:
-          errorMessage: "objectBuckets.uploads.notifications.put requires kafka.cluster.tls.enabled=false; TLS Kafka notifications are tracked in issue #137"
-
-  - it: should fail when topic creation is disabled
+  - it: should render notifications without chart-created topics when topic creation is disabled
     set:
       kafka.cluster.enabled: true
       kafka.cluster.topics.create: false
-      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
     asserts:
-      - failedTemplate:
-          errorMessage: "objectBuckets.uploads.notifications.put requires kafka.cluster.topics.create=true so the chart can create the Kafka topic"
+      - not: true
+        containsDocument:
+          kind: KafkaTopic
+      - equal:
+          path: spec.endpoint.kafka.uri
+          value: kafka://test-release-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9092
+        documentSelector:
+          path: kind
+          value: CephBucketTopic
 
   - it: should fail for duplicate topic names
     set:
       kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
-      objectBuckets.uploads.notifications.delete.enabled: true
-      objectBuckets.uploads.notifications.delete.topicName: test-release-uploads-put
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.delete.enabled: true
+      objectBuckets.uploads.notifications.events.delete.sink: api
+      objectBuckets.uploads.notifications.events.delete.topicName: test-release-uploads-put
     asserts:
       - failedTemplate:
-          errorMessage: "objectBuckets.uploads.notifications.put derives Kafka topic test-release-uploads-put, which is already used by another notification"
+          errorMessage: "objectBuckets.uploads.notifications.events.delete derives Kafka topic test-release-uploads-put, which is already used by another notification"
 
   - it: should fail for duplicate key filter names
     set:
       kafka.cluster.enabled: true
-      objectBuckets.uploads.notifications.put.enabled: true
-      objectBuckets.uploads.notifications.put.filter.keyFilters:
-        - name: prefix
-          value: a/
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.prefix: a/
+      objectBuckets.uploads.notifications.events.put.filter.keyFilters:
         - name: prefix
           value: b/
     asserts:
       - failedTemplate:
-          errorMessage: "objectBuckets.uploads.notifications.put.filter.keyFilters contains duplicate name prefix"
+          errorMessage: "objectBuckets.uploads.notifications.events.put.filter.keyFilters contains duplicate name prefix (prefix/suffix shortcuts also count)"
+
+  - it: should fail for an unknown event under notifications.events
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.puut.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.puut is not a supported event (use put, post, copy, multipart, delete, or delete-marker)"
+
+  - it: should fail for an unknown legacy notification event
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.puut.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.puut is not a supported notification field or event (events must be put, post, copy, multipart, delete, or delete-marker)"
+
+  - it: should fail when topicNameTemplate resolves to an empty name
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "-"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate resolves to "", which must be a DNS-1123 label (lowercase letters, digits, and hyphens, starting and ending alphanumeric)'
+
+  - it: should fail when topicNameTemplate resolves to a name with spaces
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "bad name"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate resolves to "bad name", which must be a DNS-1123 label (lowercase letters, digits, and hyphens, starting and ending alphanumeric)'
+
+  - it: should fail when topicNameTemplate resolves to a name with slashes
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "{bucket}/x"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate resolves to "uploads/x", which must be a DNS-1123 label (lowercase letters, digits, and hyphens, starting and ending alphanumeric)'
+
+  - it: should preserve explicit source partitions when a notification shares the topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.sources.events.topic: test-release-uploads-put
+      kafka.sources.events.sink: api
+      kafka.sources.events.dlq.enabled: false
+      kafka.sources.events.partitions: 5
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-uploads-put
+      - equal:
+          path: spec.partitions
+          value: 5
+
+  - it: should fail when a source and notification sharing a topic declare conflicting partitions
+    set:
+      kafka.cluster.enabled: true
+      kafka.sources.events.topic: test-release-uploads-put
+      kafka.sources.events.sink: api
+      kafka.sources.events.dlq.enabled: false
+      kafka.sources.events.partitions: 5
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.partitions: 4
+    asserts:
+      - failedTemplate:
+          errorMessage: "conflicting partitions for Kafka topic test-release-uploads-put: kafka.sources.events.partitions=5 and objectBuckets.uploads.notifications.events.put.partitions=4; set the same explicit partitions on every entry that shares a topic"
+
+  - it: should fail when notification partitions is below one
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.partitions: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.partitions must be >= 1 (got 0)"
+
+  - it: should fail when notification partitions is fractional
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.partitions: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.partitions must be an integer (got 1.5)"
+
+  - it: should fail when notification consumers is below one
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.consumers: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.consumers must be >= 1 (got 0)"
+
+  - it: should fail when notification consumers is fractional
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.consumers: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: "objectBuckets.uploads.notifications.events.put.consumers must be an integer (got 1.5)"
+
+  - it: should reject an unknown placeholder after a long topicNameTemplate prefix
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-{typo}"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate contains an unknown or unbalanced placeholder (allowed: {release}, {bucket}, {event}, {namespace}; got "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-{typo}")'
+
+  - it: should reject unbalanced braces in topicNameTemplate
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "uploads-{release"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate contains an unknown or unbalanced placeholder (allowed: {release}, {bucket}, {event}, {namespace}; got "uploads-{release")'
+
+  - it: should fail when a source and notification topic collide after Strimzi sanitization
+    set:
+      kafka.cluster.enabled: true
+      kafka.sources.events.topic: Events
+      kafka.sources.events.sink: api
+      kafka.sources.events.dlq.enabled: false
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicName: events
+    asserts:
+      - failedTemplate:
+          errorMessage: "Kafka topic collision: kafka.sources.events.topic ('Events') and objectBuckets.uploads.notifications.events.put.topicName ('events') both resolve to KafkaTopic name 'events'; use distinct topic names"
+
+  - it: should allow a source and notification to share the same raw topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.sources.events.topic: test-release-uploads-put
+      kafka.sources.events.sink: api
+      kafka.sources.events.dlq.enabled: false
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-uploads-put

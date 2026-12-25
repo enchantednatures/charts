@@ -1,0 +1,317 @@
+suite: object bucket notification long release fullname derived names
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  kafka.cluster.enabled: true
+  kafka.cluster.auth.type: scram
+  objectBuckets.uploads.storageClassName: ceph-bucket
+  objectBuckets.uploads.objectStore.name: ceph-objectstore
+  objectBuckets.uploads.objectStore.namespace: rook-ceph
+  objectBuckets.uploads.notifications.enabled: true
+  objectBuckets.uploads.notifications.sink: api
+  objectBuckets.uploads.notifications.events.put.enabled: true
+  objectBuckets.uploads.notifications.events.put.topicName: long-topic-put
+  objectBuckets.uploads.notifications.events.delete.enabled: true
+  objectBuckets.uploads.notifications.events.delete.topicName: long-topic-delete
+  objectBuckets.uploads.notifications.events.delete-marker.enabled: true
+  objectBuckets.uploads.notifications.events.delete-marker.topicName: long-topic-delete-marker
+release:
+  name: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+  namespace: test-ns
+tests:
+  - it: should produce distinct hashed names for a long release across multiple notification events
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-36fd4e2f
+      - equal:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-36fd4e2f
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-36fd4e2f
+      - equal:
+          path: spec.consumerGroup
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-ecd7f6cf
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-36fd4e2f
+      - matchRegex:
+          path: spec.consumerGroup
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-36fd4e2f
+      - equal:
+          path: spec.net.sasl.type.secretKeyRef.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-07027c46
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-36fd4e2f
+      - equal:
+          path: kind
+          value: Secret
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-07027c46
+      - equal:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-07027c46
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-07027c46
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-07027c46
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-9c73db00
+      - equal:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-9c73db00
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-9c73db00
+      - equal:
+          path: spec.consumerGroup
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-ba07c70e
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-9c73db00
+      - matchRegex:
+          path: spec.consumerGroup
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-9c73db00
+      - equal:
+          path: spec.net.sasl.type.secretKeyRef.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-be9e9137
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-9c73db00
+      - equal:
+          path: kind
+          value: Secret
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-be9e9137
+      - equal:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-be9e9137
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-be9e9137
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-be9e9137
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-58fddf4e
+      - equal:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-58fddf4e
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-58fddf4e
+      - equal:
+          path: spec.consumerGroup
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-ee577045
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-58fddf4e
+      - matchRegex:
+          path: spec.consumerGroup
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-58fddf4e
+      - equal:
+          path: spec.net.sasl.type.secretKeyRef.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-51e2c853
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-58fddf4e
+      - equal:
+          path: kind
+          value: Secret
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-51e2c853
+      - equal:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-51e2c853
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-51e2c853
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-51e2c853
+
+  - it: should produce distinct hashed names for a long fullnameOverride across multiple notification events
+    set:
+      global.fullnameOverride: fffffffffffffffffffffffffffffffffffffffffffffffffffff
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-1421ee81
+      - equal:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-1421ee81
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-1421ee81
+      - equal:
+          path: spec.consumerGroup
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-807d0f1a
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-1421ee81
+      - matchRegex:
+          path: spec.consumerGroup
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-1421ee81
+      - equal:
+          path: spec.net.sasl.type.secretKeyRef.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-23145631
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-1421ee81
+      - equal:
+          path: kind
+          value: Secret
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-23145631
+      - equal:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-23145631
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-23145631
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-23145631
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-029356a7
+      - equal:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-029356a7
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-029356a7
+      - equal:
+          path: spec.consumerGroup
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-0f5aef39
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-029356a7
+      - matchRegex:
+          path: spec.consumerGroup
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-029356a7
+      - equal:
+          path: spec.net.sasl.type.secretKeyRef.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-b7133125
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-029356a7
+      - equal:
+          path: kind
+          value: Secret
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-b7133125
+      - equal:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-b7133125
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-b7133125
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-b7133125
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-5774787b
+      - equal:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-5774787b
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-5774787b
+      - equal:
+          path: spec.consumerGroup
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-cee745d0
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-5774787b
+      - matchRegex:
+          path: spec.consumerGroup
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-5774787b
+      - equal:
+          path: spec.net.sasl.type.secretKeyRef.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-ce07aed9
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-5774787b
+      - equal:
+          path: kind
+          value: Secret
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-ce07aed9
+      - equal:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-ce07aed9
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-ce07aed9
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: fffffffffffffffffffffffffffffffffffffffffffffffffffff-ce07aed9

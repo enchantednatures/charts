@@ -1,7 +1,7 @@
-# Migrating ksvc from 0.5.0 to 2.0.0
+# Migrating ksvc from 0.5.0 to 2.1.0
 
 This guide covers the breaking and behavior-changing values changes between the
-multi-service `v0.5.0` tag and the `2.0.0` release. It is written for consumers
+multi-service `v0.5.0` tag and the `2.1.0` release. It is written for consumers
 of the `ksvc` **library** chart; the `ksvc-app` wrapper exposes the same values
 surface.
 
@@ -21,6 +21,7 @@ to show the exact shape being replaced.
 | `0.10.0` | Managed Kafka and eventing | Optionally enable `kafka.cluster`, `kafka.broker` / `kafka.triggers`, and `kafka.sources.<key>.net`. |
 | `1.0.0` | API freeze | Remove `services.<key>.flagger.metrics.prometheusAddress`; `kafka.sources.<key>.topic` is optional; review `global.nameOverride`; review `objectBuckets` key lengths and `bucketRef` defaults. |
 | `2.0.0` | Managed Kafka topic ownership | Remove provider auto-create overrides (`auto_create_topics_enabled` / `auto.create.topics.enable`) while `kafka.cluster.topics.create: true`; rendering now fails. |
+| `2.1.0` | Authenticated bucket notifications | Optional. Set `objectBuckets.<key>.notifications.events.<event>.mechanism`, Secret refs, or TLS fields to target SCRAM-enabled managed Kafka. The authenticated/TLS path is Experimental and requires Rook >= 1.18 for Secret refs. Long derived bucket-notification resource/topic/Secret names and cert-manager Kafka TLS resource names are hash-truncated; stable user `kafka.sources` names keep their previous truncation and consumer group IDs remain untruncated. |
 
 ## 0.5.0: multi-service values layout
 
@@ -362,8 +363,10 @@ kafka:
       sink: api
 ```
 
-Redpanda requires the Redpanda operator `>= 26.2`. TLS requires cert-manager,
-and SCRAM requires `kafka.cluster.redpanda.sasl.secretRef`.
+Redpanda requires the Redpanda operator `>= 26.2`. With
+`kafka.cluster.tls.certManager.enabled: true`, TLS uses the chart-managed
+cert-manager CA; otherwise it uses the operator default certificate. SCRAM
+requires `kafka.cluster.redpanda.sasl.secretRef`.
 
 ### Kafka Broker and Triggers
 
@@ -456,9 +459,10 @@ kafka:
           passwordKey: password
 ```
 
-TLS-only is treated by Knative as mTLS, so `certSecret` and `keySecret` are
-required in that case. SASL-only renders no TLS block. The chart creates a
-`<release>-<key>-kafka-sasl-type` Secret for the mechanism.
+TLS-only is server-authenticated when only `caCertSecret` is set; set
+`certSecret` and `keySecret` together to enable mTLS. SASL-only renders no TLS
+block. The chart creates a `<release>-<key>-kafka-sasl-type` Secret for the
+mechanism.
 
 ## 1.0.0: API freeze
 
@@ -725,6 +729,90 @@ does not validate provider auto-create settings.
 Managed Kafka installs are readiness-heavy. A cold cluster can take several
 minutes, so set the Flux `HelmRelease` (or Helm) install and upgrade timeouts to
 at least `10m`.
+
+## 2.1.0: authenticated and TLS bucket notifications
+
+Bucket notifications can now target a managed Kafka cluster with
+`kafka.cluster.auth.type: scram`, with or without TLS. The chart derives the
+managed Kafka username and password Secrets, renders the Rook
+`CephBucketTopic` auth fields, and grants the managed Kafka user `Write` and
+`Describe` ACLs on every notification topic. The authenticated/TLS path is
+**Experimental** until it has live e2e coverage.
+
+After:
+
+```yaml
+objectBuckets:
+  uploads:
+    storageClassName: ceph-bucket
+    objectStore:
+      name: ceph-objectstore
+      namespace: rook-ceph
+    notifications:
+      enabled: true
+      sink: api
+      events:
+        put:
+          enabled: true
+          useSSL: true
+
+kafka:
+  cluster:
+    enabled: true
+    auth:
+      type: scram
+    tls:
+      enabled: true
+```
+
+`useSSL` defaults to `kafka.cluster.tls.enabled`. When TLS is enabled,
+`disableVerifySSL` defaults to `true` because Rook has no Kafka CA reference for
+`CephBucketTopic`; set it to `false` only when the RGW pods already trust the
+chart-managed Kafka CA. With `useSSL: false`, RGW must run with
+`rgw_allow_notification_secrets_in_cleartext=true` because credentials cross the
+RGW API in cleartext. Authenticated notifications require Rook >= 1.18.
+
+`kafka.cluster.topics.create: false` is now supported for notifications when the
+topic and ACLs already exist (or provider auto-create is allowed).
+
+Cert-manager-backed TLS for managed Kafka is opt-in:
+`kafka.cluster.tls.certManager.enabled` defaults to `false`, so existing
+managed-TLS installs keep the provider-native CA (`<cluster>-cluster-ca-cert`
+for Strimzi, `<cluster>-default-cert` for Redpanda) and do not require
+cert-manager. Set it to `true` to render the chart-managed Issuer/Certificate
+chain.
+
+Bucket notifications now render one `KafkaSource` per enabled event and require
+a `sink` service (`notifications.sink` or per-event `sink`). Upgrading from 2.0
+therefore requires both:
+
+1.  Add `sink` to `notifications` (or to each enabled event), referencing a
+    Knative-service key in `services`.
+2.  Install Knative Eventing core (`hack/install-eventing-core.sh`) and the
+    Knative Eventing Kafka `KafkaSource` CRD and controller (`make install-kafka`
+    plus `hack/install-kafka-source-controller.sh`), in addition to the Rook
+    notification CRDs.
+
+The `notifications.events` map is also the preferred shape; the legacy
+`notifications.put.enabled` shape remains accepted and is merged with `events`
+(per-event `events` fields take precedence while legacy `enabled`, filters, and
+other fields are retained).
+
+Long derived bucket-notification names are hash-truncated to stay within
+Kubernetes' 63-character limit and avoid collisions: synthetic notification
+`KafkaSource`, DLQ, and SASL type Secret names, notification resource and
+Secret names, default notification topic names, plus the cert-manager Kafka TLS
+Issuer/Certificate/Secret names. Short names render unchanged. Stable user
+`kafka.sources` `KafkaSource`, DLQ, and SASL type Secret names keep their
+previous truncation behavior, and `KafkaSource` consumer group IDs are not
+truncated, so existing sources retain their names and offsets.
+
+Existing installations that manually configured notification KafkaSources
+(`kafka.sources.<key>`) and/or broker Triggers (`kafka.triggers.<key>`) for a
+notification topic must remove or replace them when adding `sink`. The chart
+now renders one `KafkaSource` per enabled event that delivers directly to
+`sink`; keeping a manual source or broker Trigger for the same notification
+topic produces duplicate event delivery.
 
 ## Verifying a migration
 

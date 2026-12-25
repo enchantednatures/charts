@@ -233,6 +233,57 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "Additional properties are not allowed",
     ),
     (
+        "kafka cluster tls certManager enabled must be boolean",
+        mutate(["kafka", "cluster", "tls", "certManager", "enabled"], "yes"),
+        "'yes' is not of type 'boolean'",
+    ),
+    (
+        "kafka cluster tls certManager clientAuth must be boolean",
+        mutate(["kafka", "cluster", "tls", "certManager", "clientAuth"], "yes"),
+        "'yes' is not of type 'boolean'",
+    ),
+    (
+        "invalid kafka cluster tls certManager issuerRef kind",
+        mutate(
+            ["kafka", "cluster", "tls", "certManager", "issuerRef", "kind"],
+            "SelfSigned",
+        ),
+        "'SelfSigned' is not one of ['Issuer', 'ClusterIssuer', '']",
+    ),
+    (
+        "kafka cluster tls certManager issuerRef name must be string",
+        mutate(["kafka", "cluster", "tls", "certManager", "issuerRef", "name"], 123),
+        "is not of type 'string'",
+    ),
+    (
+        "kafka cluster tls certManager issuerRef group must be string",
+        mutate(
+            ["kafka", "cluster", "tls", "certManager", "issuerRef", "group"],
+            ["cert-manager.io"],
+        ),
+        "is not of type 'string'",
+    ),
+    (
+        "unknown kafka cluster tls certManager issuerRef field",
+        mutate(["kafka", "cluster", "tls", "certManager", "issuerRef", "unexpected"], True),
+        "Additional properties are not allowed",
+    ),
+    (
+        "unknown kafka cluster tls certManager field",
+        mutate(["kafka", "cluster", "tls", "certManager", "unexpected"], True),
+        "Additional properties are not allowed",
+    ),
+    (
+        "kafka cluster tls certManager caSecretName must be string",
+        mutate(["kafka", "cluster", "tls", "certManager", "caSecretName"], 123),
+        "is not of type 'string'",
+    ),
+    (
+        "kafka cluster tls certManager caIssuerName must be string",
+        mutate(["kafka", "cluster", "tls", "certManager", "caIssuerName"], 123),
+        "is not of type 'string'",
+    ),
+    (
         "object bucket key longer than 53 characters",
         mutate(["objectBuckets", "a" * 54], {"storageClassName": "ceph-bucket"}),
         "is too long",
@@ -312,6 +363,131 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "is not one of",
     ),
     (
+        "invalid object bucket notification mechanism",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {"put": {"enabled": True, "mechanism": "SCRAM"}},
+            },
+        ),
+        "is not one of",
+    ),
+    (
+        "object bucket notification Secret ref requires a name",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {
+                    "put": {"enabled": True, "userSecretRef": {"key": "user"}}
+                },
+            },
+        ),
+        "'name' is a required property",
+    ),
+    (
+        "object bucket notification useSSL must be boolean",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {"put": {"enabled": True, "useSSL": "yes"}},
+            },
+        ),
+        "'yes' is not of type 'boolean'",
+    ),
+    (
+        "object bucket notification delivery retry must be integer",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {
+                    "put": {"enabled": True, "delivery": {"retry": "3"}}
+                },
+            },
+        ),
+        "'3' is not of type 'integer'",
+    ),
+    (
+        "object bucket notification delivery rejects misspelled field",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {
+                    "put": {
+                        "enabled": True,
+                        "delivery": {"backoffPolcy": "linear"},
+                    }
+                },
+            },
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "object bucket notification delivery rejects unknown backoff policy",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {
+                    "put": {
+                        "enabled": True,
+                        "delivery": {"backoffPolicy": "fixed"},
+                    }
+                },
+            },
+        ),
+        "'fixed' is not one of ['linear', 'exponential']",
+    ),
+    (
+        "object bucket notification dlq rejects misspelled field",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {
+                    "put": {
+                        "enabled": True,
+                        "dlq": {"enabled": True, "scalling": {"maxScale": 2}},
+                    }
+                },
+            },
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "object bucket notification dlq port must be integer",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {
+                    "put": {"enabled": True, "dlq": {"port": "8080"}}
+                },
+            },
+        ),
+        "'8080' is not of type 'integer'",
+    ),
+    (
+        "object bucket notification dlq scaling maxScale below minimum",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {
+                    "put": {
+                        "enabled": True,
+                        "dlq": {"scaling": {"maxScale": 0}},
+                    }
+                },
+            },
+        ),
+        "is less than the minimum of 1",
+    ),
+    (
         "invalid object bucket binding mode",
         mutate(
             ["services", "api", "objectBuckets"],
@@ -362,6 +538,86 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
                         "enabled": True,
                         "filter": {"keyFilters": [{"name": "prefix", "value": "uploads/"}]},
                     }
+                },
+            },
+        ),
+    ),
+    (
+        "object bucket notification Kafka auth and TLS",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "objectStore": {"name": "ceph-objectstore", "namespace": "rook-ceph"},
+                "notifications": {
+                    "enabled": True,
+                    "sink": "api",
+                    "mechanism": "SCRAM-SHA-512",
+                    "useSSL": True,
+                    "disableVerifySSL": False,
+                    "events": {
+                        "put": {
+                            "enabled": True,
+                            "userSecretRef": {"name": "kafka-auth", "key": "user"},
+                            "passwordSecretRef": {
+                                "name": "kafka-auth",
+                                "key": "password",
+                            },
+                        }
+                    },
+                },
+            },
+        ),
+    ),
+    (
+        "object bucket notification delivery and DLQ settings",
+        mutate(
+            ["objectBuckets", "uploads"],
+            {
+                "storageClassName": "ceph-bucket",
+                "notifications": {
+                    "put": {
+                        "enabled": True,
+                        "delivery": {
+                            "retry": 3,
+                            "backoffPolicy": "linear",
+                            "backoffDelay": "PT2S",
+                        },
+                        "dlq": {
+                            "enabled": True,
+                            "image": {
+                                "repository": "example.com/dlq",
+                                "tag": "v1",
+                            },
+                            "port": 8080,
+                            "env": [{"name": "LOG_LEVEL", "value": "info"}],
+                            "scaling": {"minScale": 0, "maxScale": 2},
+                            "resources": {
+                                "requests": {"cpu": "50m", "memory": "32Mi"},
+                                "limits": {"cpu": "200m", "memory": "128Mi"},
+                            },
+                        },
+                    }
+                },
+            },
+        ),
+    ),
+    (
+        "kafka cluster tls certManager full configuration",
+        mutate(
+            ["kafka", "cluster", "tls"],
+            {
+                "enabled": True,
+                "certManager": {
+                    "enabled": True,
+                    "issuerRef": {
+                        "name": "external-issuer",
+                        "kind": "ClusterIssuer",
+                        "group": "cert-manager.io",
+                    },
+                    "caSecretName": "custom-kafka-ca",
+                    "caIssuerName": "custom-kafka-ca-issuer",
+                    "clientAuth": True,
                 },
             },
         ),

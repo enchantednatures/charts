@@ -10,6 +10,62 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.1.0] - 2026-12-05
+
+### Added
+
+- Bucket notifications can authenticate to the chart-managed Strimzi or
+  Redpanda cluster with SCRAM. The chart derives the managed Kafka username and
+  password Secrets, renders `CephBucketTopic.spec.endpoint.kafka.mechanism`,
+  `userSecretRef`, and `passwordSecretRef`, and grants the managed Kafka user
+  `Write`/`Describe` ACLs on every notification topic.
+- Bucket notifications support TLS to the managed Kafka cluster, including
+  `useSSL`, `disableVerifySSL`, the provider TLS listener, and the managed CA
+  for notification KafkaSources. The authenticated/TLS path is Experimental.
+- Per-notification `mechanism`, `userSecretRef`, `passwordSecretRef`, `useSSL`,
+  and `disableVerifySSL` overrides, with bucket-level defaults.
+- Bucket notifications can be used with `kafka.cluster.topics.create: false`
+  when the topics and ACLs are pre-created or provider auto-create is allowed.
+- cert-manager-backed TLS for managed Kafka clusters, with a generated CA
+  chain, plus per-event notification queues with independent partitions,
+  prefix/suffix filters, topic-name templates, and sink services.
+- `kafka.sources.<key>.partitions` overrides the default
+  `kafka.cluster.topics.partitions` for chart-created managed topics; shared
+  topics preserve an explicit partition count and reject conflicting explicit
+  values. Strimzi client-auth mTLS configures `spec.clientsCa` from the same
+  cert-manager CA as `spec.clusterCa`.
+
+### Breaking changes
+
+- **Chart**: `ksvc` `2.0.0` to `2.1.0`
+- **Affected values**: `objectBuckets.<key>.notifications`
+- **Before**: Legacy notifications rendered `CephBucketNotification` and
+  `CephBucketTopic` resources without per-event `KafkaSource` resources, so no
+  `sink` was required.
+- **After**: The chart renders one Knative Eventing `KafkaSource` per enabled
+  event and requires `sink` on `notifications` or on each enabled event, plus
+  the Knative Eventing `KafkaSource` CRD and controller.
+- **Migration**: Add `sink` (or a per-event `sink`) for every enabled
+  notification, install the Knative Eventing `KafkaSource` CRD and controller,
+  and remove any manually configured notification `KafkaSource`s and/or broker
+  `Trigger`s for the same notification topics to avoid duplicate event
+  delivery.
+
+### Changed
+
+- Authenticated bucket notifications require Rook >= 1.18 for
+  `CephBucketTopic` Kafka Secret references. `disableVerifySSL` defaults to
+  `true` when TLS is enabled because Rook has no CA reference for Kafka topics;
+  set it to `false` only when the RGW pods trust the Kafka CA.
+- Long derived bucket-notification resource names (synthetic `KafkaSource`,
+  DLQ, and SASL type Secret names, notification resources and Secrets) and
+  default notification topic names, plus cert-manager Kafka TLS resource names,
+  are now hash-truncated to stay within Kubernetes' 63-character limit and
+  avoid collisions. Short names are unchanged. Stable user `kafka.sources`
+  `KafkaSource`/DLQ/SASL type Secret names keep their previous truncation
+  behavior, and `KafkaSource` consumer group IDs remain untruncated so existing
+  sources keep their offsets.
+
 ## [2.0.0] - 2026-11-22
 
 ### Added

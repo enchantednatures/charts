@@ -56,8 +56,12 @@ merged. We must apply defaults explicitly before rendering.
 ---
   {{- include "ksvc.class.objectBucketClaim" (dict "root" $ "key" $key "bucket" $bucket) | nindent 0 }}
       {{- $notifications := $bucket.notifications | default dict }}
-      {{- range $eventKey, $notification := $notifications }}
-        {{- if $notification.enabled }}
+      {{- $events := $notifications.events | default dict }}
+      {{- if not $events }}
+      {{- $events = $notifications }}
+      {{- end }}
+      {{- range $eventKey, $notification := $events }}
+        {{- if and (kindIs "map" $notification) ($notification.enabled) }}
 ---
   {{- include "ksvc.class.objectBucketNotification" (dict "root" $ "bucketKey" $key "eventKey" $eventKey "bucket" $bucket "notification" $notification) | nindent 0 }}
         {{- end }}
@@ -94,6 +98,10 @@ merged. We must apply defaults explicitly before rendering.
   {{- end }}
 
   {{- if and .Values.kafka .Values.kafka.cluster .Values.kafka.cluster.enabled }}
+    {{- if and .Values.kafka.cluster.tls.enabled .Values.kafka.cluster.tls.certManager.enabled }}
+---
+  {{- include "ksvc.class.certManagerKafka" . | nindent 0 }}
+    {{- end }}
 ---
   {{- include "ksvc.class.kafkaCluster" . | nindent 0 }}
   {{- if and .Values.kafka.cluster.topics.create (or .Values.kafka.sources (include "ksvc.hasObjectBucketNotifications" .)) }}
@@ -103,6 +111,10 @@ merged. We must apply defaults explicitly before rendering.
   {{- if eq .Values.kafka.cluster.auth.type "scram" }}
 ---
   {{- include "ksvc.class.kafkaUsers" . | nindent 0 }}
+    {{- if eq (include "ksvc.hasObjectBucketNotifications" .) "true" }}
+---
+  {{- include "ksvc.class.objectBucketKafkaAuthSecret" . | nindent 0 }}
+    {{- end }}
   {{- end }}
   {{- end }}
 
@@ -394,7 +406,16 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     "listeners" (dict "plainPort" 9092 "tlsPort" 9093)
     "storage" (dict "size" "20Gi" "storageClassName" "")
     "resources" (dict "requests" (dict "cpu" "500m" "memory" "1Gi") "limits" (dict "cpu" "2" "memory" "4Gi"))
-    "tls" (dict "enabled" false)
+    "tls" (dict
+      "enabled" false
+      "certManager" (dict
+        "enabled" false
+        "issuerRef" (dict "name" "" "kind" "ClusterIssuer" "group" "cert-manager.io")
+        "caSecretName" ""
+        "caIssuerName" ""
+        "clientAuth" false
+      )
+    )
     "auth" (dict "type" "none" "username" "")
     "topics" (dict "create" true "partitions" 3)
     "strimzi" (dict "version" "" "metadataVersion" "" "extraSpec" (dict) "nodePoolExtraSpec" (dict))
@@ -466,6 +487,229 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   {{- $_ := set $kafka "cluster" (mustMergeOverwrite (deepCopy $clusterDefaults) $cluster) -}}
   {{- $cluster = $kafka.cluster -}}
 
+  {{/* --- normalize bucket notifications and synthesize one KafkaSource per
+       enabled event. Notifications sink directly to their service so they do
+       not depend on the Knative Broker (whose TLS auth Secret cannot be
+       composed declaratively from a cert-manager Secret). --- */}}
+  {{- $eventOrder := list "put" "post" "copy" "multipart" "delete" "delete-marker" -}}
+  {{- $notificationFields := list "enabled" "sink" "topicNameTemplate" "mechanism" "userSecretRef" "passwordSecretRef" "useSSL" "disableVerifySSL" "events" -}}
+  {{- $defaultEnabled := dict "put" true "delete" true "post" false "copy" false "multipart" false "delete-marker" false -}}
+  {{- $notificationDefaults := dict
+    "enabled" false
+    "prefix" ""
+    "suffix" ""
+    "sink" ""
+    "topicName" ""
+    "topicNameTemplate" ""
+    "persistent" false
+    "opaqueData" ""
+    "ackLevel" "broker"
+    "consumers" 1
+    "filter" (dict)
+    "delivery" (dict "retry" 5 "backoffPolicy" "exponential" "backoffDelay" "PT1S")
+    "dlq" (dict "enabled" false)
+    "mechanism" ""
+    "userSecretRef" (dict)
+    "passwordSecretRef" (dict)
+    "useSSL" false
+    "disableVerifySSL" false
+  -}}
+  {{- $managedSASL := eq ($cluster.auth.type | default "none") "scram" -}}
+  {{- $derivedMechanism := "" -}}
+  {{- if $managedSASL -}}{{- $derivedMechanism = "SCRAM-SHA-512" -}}{{- end -}}
+  {{- $buckets := .Values.objectBuckets | default dict -}}
+  {{- if kindIs "map" $buckets -}}
+  {{- range $bucketKey, $bucket := $buckets -}}
+    {{- $raw := $bucket.notifications -}}
+    {{- if kindIs "invalid" $raw -}}{{- $raw = dict -}}{{- end -}}
+    {{- if not (kindIs "map" $raw) -}}
+      {{- fail (printf "objectBuckets.%s.notifications must be a map" $bucketKey) -}}
+    {{- end -}}
+    {{- range $eventName, $eventRaw := $raw -}}
+      {{- if not (or (has $eventName $eventOrder) (has $eventName $notificationFields)) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.%s is not a supported notification field or event (events must be put, post, copy, multipart, delete, or delete-marker)" $bucketKey $eventName) -}}
+      {{- end -}}
+      {{- if and (has $eventName $eventOrder) (not (kindIs "map" $eventRaw)) (not (kindIs "invalid" $eventRaw)) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.%s must be a map" $bucketKey $eventName) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $rawEvents := $raw.events -}}
+    {{- if kindIs "invalid" $rawEvents -}}{{- $rawEvents = dict -}}{{- end -}}
+    {{- if not (kindIs "map" $rawEvents) -}}
+      {{- fail (printf "objectBuckets.%s.notifications.events must be a map" $bucketKey) -}}
+    {{- end -}}
+    {{- range $eventName, $eventRaw := $rawEvents -}}
+      {{- if not (has $eventName $eventOrder) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.events.%s is not a supported event (use put, post, copy, multipart, delete, or delete-marker)" $bucketKey $eventName) -}}
+      {{- end -}}
+      {{- if and (not (kindIs "map" $eventRaw)) (not (kindIs "invalid" $eventRaw)) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.events.%s must be a map" $bucketKey $eventName) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $eventsRaw := dict -}}
+    {{- range $eventName, $eventRaw := $raw -}}
+      {{- if has $eventName $eventOrder -}}
+        {{- if kindIs "map" $eventRaw -}}
+          {{- $_ := set $eventsRaw $eventName (deepCopy $eventRaw) -}}
+        {{- else if not (kindIs "invalid" $eventRaw) -}}
+          {{- $_ := set $eventsRaw $eventName $eventRaw -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $eventName, $eventRaw := $rawEvents -}}
+      {{- if kindIs "map" $eventRaw -}}
+        {{- $existing := index $eventsRaw $eventName -}}
+        {{- if kindIs "map" $existing -}}
+          {{- $_ := set $eventsRaw $eventName (mustMergeOverwrite (deepCopy $existing) (deepCopy $eventRaw)) -}}
+        {{- else -}}
+          {{- $_ := set $eventsRaw $eventName (deepCopy $eventRaw) -}}
+        {{- end -}}
+      {{- else if not (kindIs "invalid" $eventRaw) -}}
+        {{- $_ := set $eventsRaw $eventName $eventRaw -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $enabledAll := false -}}
+    {{- if hasKey $raw "enabled" -}}{{- $enabledAll = ($raw.enabled | default false) -}}{{- end -}}
+    {{- $events := dict -}}
+    {{- range $eventName := $eventOrder -}}
+      {{- $eventRaw := index $eventsRaw $eventName -}}
+      {{- if kindIs "invalid" $eventRaw -}}{{- $eventRaw = dict -}}{{- end -}}
+      {{- if not (kindIs "map" $eventRaw) -}}
+        {{- fail (printf "objectBuckets.%s.notifications.events.%s must be a map" $bucketKey $eventName) -}}
+      {{- end -}}
+      {{- $eventEnabled := false -}}
+      {{- if hasKey $eventRaw "enabled" -}}
+        {{- $eventEnabled = ($eventRaw.enabled | default false) -}}
+      {{- else if $enabledAll -}}
+        {{- $eventEnabled = (index $defaultEnabled $eventName) -}}
+      {{- end -}}
+      {{- $merged := mustMergeOverwrite (deepCopy $notificationDefaults) $eventRaw -}}
+      {{- $_ := set $merged "enabled" $eventEnabled -}}
+      {{- if not $merged.sink -}}
+        {{- $_ := set $merged "sink" ($raw.sink | default "") -}}
+      {{- end -}}
+      {{- if not $merged.topicNameTemplate -}}
+        {{- $_ := set $merged "topicNameTemplate" ($raw.topicNameTemplate | default "{release}-{bucket}-{event}") -}}
+      {{- end -}}
+      {{/* Auth/TLS settings may be set per bucket and overridden per event. */}}
+      {{- $mechanism := $raw.mechanism | default $derivedMechanism -}}
+      {{- if hasKey $eventRaw "mechanism" -}}
+        {{- $mechanism = $eventRaw.mechanism -}}
+      {{- end -}}
+      {{- $_ := set $merged "mechanism" $mechanism -}}
+      {{- $userRef := dict -}}
+      {{- if kindIs "map" ($raw.userSecretRef | default dict) -}}
+        {{- $userRef = deepCopy ($raw.userSecretRef | default dict) -}}
+      {{- end -}}
+      {{- $eventUserRef := $eventRaw.userSecretRef | default dict -}}
+      {{- if kindIs "map" $eventUserRef -}}
+        {{- $userRef = mustMergeOverwrite $userRef (deepCopy $eventUserRef) -}}
+      {{- end -}}
+      {{- $passwordRef := dict -}}
+      {{- if kindIs "map" ($raw.passwordSecretRef | default dict) -}}
+        {{- $passwordRef = deepCopy ($raw.passwordSecretRef | default dict) -}}
+      {{- end -}}
+      {{- $eventPasswordRef := $eventRaw.passwordSecretRef | default dict -}}
+      {{- if kindIs "map" $eventPasswordRef -}}
+        {{- $passwordRef = mustMergeOverwrite $passwordRef (deepCopy $eventPasswordRef) -}}
+      {{- end -}}
+      {{- if $managedSASL -}}
+        {{- if not $userRef.name -}}
+          {{- $_ := set $userRef "name" (include "ksvc.objectBucketKafkaAuthSecretName" $) -}}
+        {{- end -}}
+        {{- if not $userRef.key -}}
+          {{- $_ := set $userRef "key" "user" -}}
+        {{- end -}}
+        {{- if not $passwordRef.name -}}
+          {{- $_ := set $passwordRef "name" (include "ksvc.kafkaUserSecretName" $) -}}
+        {{- end -}}
+        {{- if not $passwordRef.key -}}
+          {{- $_ := set $passwordRef "key" "password" -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $_ := set $merged "userSecretRef" $userRef -}}
+      {{- $_ := set $merged "passwordSecretRef" $passwordRef -}}
+      {{- $useSSL := $cluster.tls.enabled -}}
+      {{- if hasKey $raw "useSSL" -}}
+        {{- $useSSL = $raw.useSSL -}}
+      {{- end -}}
+      {{- if hasKey $eventRaw "useSSL" -}}
+        {{- $useSSL = $eventRaw.useSSL -}}
+      {{- end -}}
+      {{- $_ := set $merged "useSSL" $useSSL -}}
+      {{- $disableVerifySSL := $useSSL -}}
+      {{- if hasKey $raw "disableVerifySSL" -}}
+        {{- $disableVerifySSL = $raw.disableVerifySSL -}}
+      {{- end -}}
+      {{- if hasKey $eventRaw "disableVerifySSL" -}}
+        {{- $disableVerifySSL = $eventRaw.disableVerifySSL -}}
+      {{- end -}}
+      {{- $_ := set $merged "disableVerifySSL" $disableVerifySSL -}}
+      {{- $_ := set $events $eventName $merged -}}
+    {{- end -}}
+    {{- $_ := set $raw "enabled" $enabledAll -}}
+    {{- $_ := set $raw "events" $events -}}
+    {{- $_ := set $bucket "notifications" $raw -}}
+    {{- $_ := set $buckets $bucketKey $bucket -}}
+
+    {{- range $eventName, $event := $events -}}
+      {{- if $event.enabled -}}
+        {{- if not $event.sink -}}
+          {{- fail (printf "objectBuckets.%s.notifications.events.%s.sink is required when the event is enabled" $bucketKey $eventName) -}}
+        {{- end -}}
+        {{- $sourceKeyBase := printf "s3-%s-%s" $bucketKey $eventName | lower | replace "_" "-" -}}
+        {{- $sourceKey := $sourceKeyBase | trunc 63 | trimSuffix "-" -}}
+        {{- if gt (len $sourceKeyBase) 63 -}}
+          {{- $sourceKey = include "ksvc.hashTruncateName" (dict "name" $sourceKeyBase "maxLength" 63) -}}
+        {{- end -}}
+        {{- if hasKey $kafka.sources $sourceKey -}}
+          {{- fail (printf "objectBuckets.%s.notifications.events.%s derives KafkaSource key %s, which collides with kafka.sources.%s" $bucketKey $eventName $sourceKey $sourceKey) -}}
+        {{- end -}}
+        {{- $topicName := include "ksvc.objectBucketNotificationTopicName" (dict "root" $ "bucketKey" $bucketKey "eventKey" $eventName) -}}
+        {{- $sasl := dict "enabled" false -}}
+        {{- if $managedSASL -}}
+          {{- $sasl = dict "enabled" true "mechanism" "SCRAM-SHA-512" -}}
+        {{- end -}}
+        {{- $net := dict "tls" (dict "enabled" false) "sasl" $sasl -}}
+        {{- if $cluster.tls.enabled -}}
+          {{- $netTLS := dict
+            "enabled" true
+            "caCertSecret" (include "ksvc.kafkaClientCASecretName" $)
+            "caCertKey" "ca.crt"
+          -}}
+          {{- if and $cluster.tls.certManager.enabled $cluster.tls.certManager.clientAuth -}}
+            {{- $clientSecret := include "ksvc.kafkaClientTLSSecretName" $ -}}
+            {{- $_ := set $netTLS "certSecret" $clientSecret -}}
+            {{- $_ := set $netTLS "certKey" "tls.crt" -}}
+            {{- $_ := set $netTLS "keySecret" $clientSecret -}}
+            {{- $_ := set $netTLS "keyKey" "tls.key" -}}
+          {{- end -}}
+          {{- $_ := set $net "tls" $netTLS -}}
+        {{- end -}}
+        {{- $consumerGroupBase := printf "%s-s3-%s-%s-consumers" (include "ksvc.fullname" $) $bucketKey $eventName | lower | replace "_" "-" -}}
+        {{- $consumerGroup := $consumerGroupBase | trunc 63 | trimSuffix "-" -}}
+        {{- if gt (len $consumerGroupBase) 63 -}}
+          {{- $consumerGroup = include "ksvc.hashTruncateName" (dict "name" $consumerGroupBase "maxLength" 63) -}}
+        {{- end -}}
+        {{- $source := dict
+          "topic" $topicName
+          "consumerGroup" $consumerGroup
+          "consumers" $event.consumers
+          "initialOffset" "latest"
+          "sink" $event.sink
+          "bypassBroker" true
+          "_ksvcSyntheticNotificationSource" true
+          "delivery" $event.delivery
+          "dlq" $event.dlq
+          "net" $net
+        -}}
+        {{- $_ := set $kafka.sources $sourceKey $source -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $_ := set .Values "objectBuckets" $buckets -}}
+  {{- end -}}
+
   {{- range $key, $source := $kafka.sources }}
     {{- $merged := mustMergeOverwrite (deepCopy $kafkaSourceDefaults) $source -}}
     {{- if $cluster.enabled -}}
@@ -490,14 +734,18 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
         {{- $sasl = dict -}}
       {{- end -}}
       {{- if and $tls.enabled (not $tls.caCertSecret) -}}
-        {{- if eq $cluster.provider "redpanda" -}}
-          {{- $_ := set $tls "caCertSecret" (printf "%s-default-cert" (include "ksvc.kafkaClusterName" $)) -}}
-        {{- else -}}
-          {{- $_ := set $tls "caCertSecret" (printf "%s-cluster-ca-cert" (include "ksvc.kafkaClusterName" $)) -}}
-        {{- end -}}
+        {{- $_ := set $tls "caCertSecret" (include "ksvc.kafkaClientCASecretName" $) -}}
+      {{- end -}}
+      {{- if and $tls.enabled $cluster.tls.certManager.enabled $cluster.tls.certManager.clientAuth (not $tls.certSecret) (not $tls.keySecret) -}}
+        {{- $clientSecret := include "ksvc.kafkaClientTLSSecretName" $ -}}
+        {{- $_ := set $tls "certSecret" $clientSecret -}}
+        {{- $_ := set $tls "certKey" "tls.crt" -}}
+        {{- $_ := set $tls "keySecret" $clientSecret -}}
+        {{- $_ := set $tls "keyKey" "tls.key" -}}
       {{- end -}}
       {{- if and $sasl.enabled (eq $cluster.auth.type "scram") (not $sasl.userSecret) -}}
-        {{- $_ := set $sasl "userSecret" (include "ksvc.kafkaSourceSaslTypeSecretName" (dict "root" $ "key" $key)) -}}
+        {{- $saslSecretHelper := ternary "ksvc.notificationKafkaSourceSaslTypeSecretName" "ksvc.kafkaSourceSaslTypeSecretName" (and (kindIs "map" $merged) (eq (index $merged "_ksvcSyntheticNotificationSource" | default false) true)) -}}
+        {{- $_ := set $sasl "userSecret" (include $saslSecretHelper (dict "root" $ "key" $key)) -}}
       {{- end -}}
       {{- if and $sasl.enabled (eq $cluster.auth.type "scram") (not $sasl.passwordSecret) -}}
         {{- $_ := set $sasl "passwordSecret" (include "ksvc.kafkaUserSecretName" $) -}}
@@ -560,19 +808,19 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
   {{- $_ := set .Values "pingsources" $pingSources -}}
 
   {{/* --- object bucket defaults (applied to each entry in the objectBuckets map) --- */}}
-  {{- $notificationDefaults := dict "enabled" false "topicName" "" "persistent" false "opaqueData" "" "ackLevel" "broker" "filter" (dict) -}}
   {{- $bucketDefaults := dict "bucketName" "" "endpointURL" "" "region" "" "objectStore" (dict "name" "" "namespace" "") "notifications" (dict) -}}
   {{- $buckets := .Values.objectBuckets | default dict -}}
   {{- range $key, $bucket := $buckets }}
     {{- $merged := mustMergeOverwrite (deepCopy $bucketDefaults) $bucket -}}
     {{- $_ := set $merged "bucketName" (default (include "ksvc.objectBucketName" (dict "root" $ "key" $key)) $merged.bucketName) -}}
-    {{- $notifications := $merged.notifications | default dict -}}
-    {{- if kindIs "map" $notifications -}}
-      {{- range $eventKey, $notification := $notifications }}
-        {{- $_ := set $notifications $eventKey (mustMergeOverwrite (deepCopy $notificationDefaults) ($notification | default dict)) -}}
-      {{- end -}}
-      {{- $_ := set $merged "notifications" $notifications -}}
+    {{- $notifications := $merged.notifications -}}
+    {{- if kindIs "invalid" $notifications -}}
+      {{- $notifications = dict -}}
     {{- end -}}
+    {{- if not (kindIs "map" $notifications) -}}
+      {{- fail (printf "objectBuckets.%s.notifications must be a map" $key) -}}
+    {{- end -}}
+    {{- $_ := set $merged "notifications" $notifications -}}
     {{- $_ := set $buckets $key $merged -}}
   {{- end -}}
   {{- $_ := set .Values "objectBuckets" $buckets -}}
