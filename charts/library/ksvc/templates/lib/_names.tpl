@@ -234,7 +234,17 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- printf "%s-dragonfly-server-tls" (include "ksvc.fullname" .) }}
 {{- end }}
 
+{{/*
+ksvc.kafkaSourceName / ksvc.kafkaDlqName / ksvc.kafkaSourceSaslTypeSecretName —
+Stable user kafka.sources names keep the legacy truncate-to-63 behavior so 2.1.0
+does not rename existing resources. Synthetic bucket-notification sources use
+the dedicated hash-truncated helpers below instead.
+*/}}
 {{- define "ksvc.kafkaSourceName" -}}
+{{- printf "%s-%s-kafka-source" (include "ksvc.fullname" .root) .key | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{- define "ksvc.notificationKafkaSourceName" -}}
 {{- $base := printf "%s-%s-kafka-source" (include "ksvc.fullname" .root) .key -}}
 {{- if gt (len $base) 63 -}}
 {{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
@@ -248,6 +258,10 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- end }}
 
 {{- define "ksvc.kafkaDlqName" -}}
+{{- printf "%s-%s-dlq" (include "ksvc.fullname" .root) .key | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{- define "ksvc.notificationKafkaDlqName" -}}
 {{- $base := printf "%s-%s-dlq" (include "ksvc.fullname" .root) .key -}}
 {{- if gt (len $base) 63 -}}
 {{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
@@ -277,6 +291,10 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- end }}
 
 {{- define "ksvc.kafkaSourceSaslTypeSecretName" -}}
+{{- printf "%s-%s-kafka-sasl-type" (include "ksvc.fullname" .root) .key | trunc 63 | trimSuffix "-" | replace "_" "-" }}
+{{- end }}
+
+{{- define "ksvc.notificationKafkaSourceSaslTypeSecretName" -}}
 {{- $base := printf "%s-%s-kafka-sasl-type" (include "ksvc.fullname" .root) .key -}}
 {{- if gt (len $base) 63 -}}
 {{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}

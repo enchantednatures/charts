@@ -772,3 +772,56 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: "objectBuckets.uploads.notifications.events.put.consumers must be an integer (got 1.5)"
+
+  - it: should reject an unknown placeholder after a long topicNameTemplate prefix
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-{typo}"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate contains an unknown or unbalanced placeholder (allowed: {release}, {bucket}, {event}, {namespace}; got "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-{typo}")'
+
+  - it: should reject unbalanced braces in topicNameTemplate
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicNameTemplate: "uploads-{release"
+    asserts:
+      - failedTemplate:
+          errorMessage: 'objectBuckets.uploads.notifications.events.put.topicNameTemplate contains an unknown or unbalanced placeholder (allowed: {release}, {bucket}, {event}, {namespace}; got "uploads-{release")'
+
+  - it: should fail when a source and notification topic collide after Strimzi sanitization
+    set:
+      kafka.cluster.enabled: true
+      kafka.sources.events.topic: Events
+      kafka.sources.events.sink: api
+      kafka.sources.events.dlq.enabled: false
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.topicName: events
+    asserts:
+      - failedTemplate:
+          errorMessage: "Kafka topic collision: kafka.sources.events.topic ('Events') and objectBuckets.uploads.notifications.events.put.topicName ('events') both resolve to KafkaTopic name 'events'; use distinct topic names"
+
+  - it: should allow a source and notification to share the same raw topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.sources.events.topic: test-release-uploads-put
+      kafka.sources.events.sink: api
+      kafka.sources.events.dlq.enabled: false
+      objectBuckets.uploads.notifications.enabled: true
+      objectBuckets.uploads.notifications.events.put.enabled: true
+      objectBuckets.uploads.notifications.events.put.sink: api
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: test-release-uploads-put

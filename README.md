@@ -80,13 +80,14 @@ The chart owns managed topic lifecycle; do not enable provider auto-create while
 | [Dragonfly Operator](https://github.com/dragonflydb/dragonfly-operator) | `dragonfly.enabled` | Provides the `Dragonfly` CR (`dragonflydb.io/v1alpha1`). |
 | [Flagger](https://flagger.app/) | `services.<key>.flagger.enabled` | Renders `Canary`; must be configured with the Knative provider and a metrics provider. Defaults assume Prometheus at `prometheus.observability.svc.cluster.local:9090` and the k6 load tester at `k6-loadtester.flagger-system` (load tests can be disabled). |
 | [Rook-Ceph](https://rook.io/) (CephObjectStore + RGW) and the [lib-bucket-provisioner](https://github.com/kube-object-storage/lib-bucket-provisioner) CRDs | `objectBuckets`, bucket notifications | The chart renders `ObjectBucketClaim` and, for notifications, `CephBucketTopic`/`CephBucketNotification`. Requires an existing bucket `StorageClass` (for example `provisioner: rook-ceph.ceph.rook.io/bucket`), a reachable RGW endpoint, and — for notifications — the Rook notification CRDs (`make install-rook-crds`). Notifications support the managed Kafka cluster with plaintext or SCRAM authentication and optional TLS. Authenticated notifications require Rook >= 1.18 and are Experimental; see the [ksvc README](charts/library/ksvc/README.md#bucket-notifications-kafka) for CA-trust, cleartext-secret, and librdkafka prerequisites. |
-| [cert-manager](https://cert-manager.io/) | `postgres.certManager.enabled`, `dragonfly.tls.certManager.enabled`, `kafka.cluster.tls.certManager` | Optional; renders `Certificate` and `Issuer` resources. Without it, supply the TLS Secrets yourself. |
+| [cert-manager](https://cert-manager.io/) | `postgres.certManager.enabled`, `dragonfly.tls.certManager.enabled`, `kafka.cluster.tls.certManager` | Optional; renders `Certificate` and `Issuer` resources. Without it, supply the TLS Secrets yourself. Install the CRDs with `make install-cert-manager-crds` (the authenticated bucket-notification Kind dry-runs use it). |
 | [Kyverno](https://kyverno.io/) >= 1.16 | `kyverno.enabled` | Optional admission guardrails (`NamespacedValidatingPolicy`). Use `policies.kyverno.io/v1` on Kyverno >= 1.17. |
 | A default StorageClass (or an explicit `storageClassName`) | `postgres.enabled`, `dragonfly.snapshot` | PVCs for Postgres instance volumes and Dragonfly snapshots. |
 
 The versions exercised by CI are pinned at the top of the [`Makefile`](Makefile)
 (Knative Serving/Eventing v1.17.0, CNPG release-1.25, eventing-kafka v1.17.0,
-Kyverno 3.9.1, Strimzi 1.3.0, Redpanda operator 26.2.5, Rook v1.21.1).
+Kyverno 3.9.1, Strimzi 1.3.0, Redpanda operator 26.2.5, Rook v1.21.1,
+cert-manager v1.18.2).
 Managed Strimzi
 requires Kubernetes >= 1.32; the Strimzi e2e job pins a Kind 1.32 node image.
 

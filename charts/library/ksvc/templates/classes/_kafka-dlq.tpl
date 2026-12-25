@@ -5,7 +5,9 @@ and "source" (the merged kafka source config dict containing dlq sub-config).
 */}}
 {{- define "ksvc.class.kafkaDlq" -}}
 {{- $dlq := .source.dlq -}}
-{{- $dlqName := include "ksvc.kafkaDlqName" . -}}
+{{- $syntheticNotification := and (kindIs "map" .source) (eq (index .source "_ksvcSyntheticNotificationSource" | default false) true) -}}
+{{- $dlqNameHelper := ternary "ksvc.notificationKafkaDlqName" "ksvc.kafkaDlqName" $syntheticNotification -}}
+{{- $dlqName := include $dlqNameHelper . -}}
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:

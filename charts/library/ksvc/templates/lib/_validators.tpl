@@ -239,9 +239,15 @@ Call this from the loader to catch misconfigurations early.
               {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $notification.topicName) -}}
                 {{- fail (printf "objectBuckets.%s.notifications.events.%s.topicName must be a DNS-1123 label" $key $eventKey) -}}
               {{- end -}}
+            {{- else -}}
+              {{- $rawTemplate := $notification.topicNameTemplate | default "" | toString -}}
+              {{- $templateRemainder := $rawTemplate | replace "{release}" "" | replace "{bucket}" "" | replace "{event}" "" | replace "{namespace}" "" -}}
+              {{- if or (contains "{" $templateRemainder) (contains "}" $templateRemainder) -}}
+                {{- fail (printf "objectBuckets.%s.notifications.events.%s.topicNameTemplate contains an unknown or unbalanced placeholder (allowed: {release}, {bucket}, {event}, {namespace}; got %q)" $key $eventKey $rawTemplate) -}}
+              {{- end -}}
             {{- end -}}
             {{- $topicName := include "ksvc.objectBucketNotificationTopicName" (dict "root" $ "bucketKey" $key "eventKey" $eventKey) -}}
-            {{- if contains "{" $topicName -}}
+            {{- if or (contains "{" $topicName) (contains "}" $topicName) -}}
               {{- fail (printf "objectBuckets.%s.notifications.events.%s.topicNameTemplate contains an unknown placeholder (resolved: %s)" $key $eventKey $topicName) -}}
             {{- end -}}
             {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $topicName) -}}
@@ -250,7 +256,11 @@ Call this from the loader to catch misconfigurations early.
             {{- if hasKey $notificationTopics $topicName -}}
               {{- fail (printf "objectBuckets.%s.notifications.events.%s derives Kafka topic %s, which is already used by another notification" $key $eventKey $topicName) -}}
             {{- end -}}
-            {{- $_ := set $notificationTopics $topicName true -}}
+            {{- $notificationTopicPath := printf "objectBuckets.%s.notifications.events.%s.topicNameTemplate" $key $eventKey -}}
+            {{- if $notification.topicName -}}
+              {{- $notificationTopicPath = printf "objectBuckets.%s.notifications.events.%s.topicName" $key $eventKey -}}
+            {{- end -}}
+            {{- $_ := set $notificationTopics $topicName $notificationTopicPath -}}
             {{- $filter := $notification.filter | default dict -}}
             {{- $keyFilters := $filter.keyFilters | default list -}}
             {{- $seenKeyFilters := dict -}}
@@ -429,21 +439,47 @@ Call this from the loader to catch misconfigurations early.
     {{- if and $hasBroker (or (eq $cluster.auth.type "scram") $cluster.tls.enabled) (not .Values.kafka.broker.config.authSecretName) -}}
       {{- fail "kafka.broker.config.authSecretName is required when kafka.broker.enabled=true and the managed cluster uses SCRAM or TLS — the Broker needs a Secret with sasl.mechanism, user, password, security.protocol (and ca.crt for TLS)" -}}
     {{- end -}}
-    {{- $topicNames := dict -}}
+    {{- $topicOwners := dict -}}
     {{- range $key, $source := .Values.kafka.sources -}}
+      {{- $rawTopic := toString $source.topic -}}
+      {{- $normalized := $rawTopic -}}
       {{- if eq $cluster.provider "redpanda" -}}
         {{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $source.topic) -}}
           {{- fail (printf "kafka.sources.%s.topic must be a DNS-1123 subdomain for Redpanda (got %v)" $key $source.topic) -}}
         {{- end -}}
       {{- else -}}
-        {{- $sanitized := include "ksvc.kafkaTopicName" $source.topic -}}
-        {{- if hasKey $topicNames $sanitized -}}
-          {{- if ne (index $topicNames $sanitized) $source.topic -}}
-            {{- fail (printf "kafka.sources.%s.topic sanitizes to '%s', which collides with topic '%s'" $key $sanitized (index $topicNames $sanitized)) -}}
+        {{- $normalized = include "ksvc.kafkaTopicName" $source.topic -}}
+      {{- end -}}
+      {{- $path := printf "kafka.sources.%s.topic" $key -}}
+      {{- $isSyntheticSource := and (kindIs "map" $source) (eq (index $source "_ksvcSyntheticNotificationSource" | default false) true) -}}
+      {{- if $isSyntheticSource -}}
+        {{- $path = index $notificationTopics $rawTopic | default $path -}}
+      {{- end -}}
+      {{- if hasKey $topicOwners $normalized -}}
+        {{- $existing := index $topicOwners $normalized -}}
+        {{- if ne $existing.raw $rawTopic -}}
+          {{- if and (hasPrefix "kafka.sources." $existing.path) (hasPrefix "kafka.sources." $path) -}}
+            {{- fail (printf "kafka.sources.%s.topic sanitizes to '%s', which collides with topic '%s'" $key $normalized $existing.raw) -}}
+          {{- else -}}
+            {{- fail (printf "Kafka topic collision: %s ('%s') and %s ('%s') both resolve to KafkaTopic name '%s'; use distinct topic names" $existing.path $existing.raw $path $rawTopic $normalized) -}}
           {{- end -}}
-        {{- else -}}
-          {{- $_ := set $topicNames $sanitized $source.topic -}}
         {{- end -}}
+      {{- else -}}
+        {{- $_ := set $topicOwners $normalized (dict "raw" $rawTopic "path" $path) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $rawTopic, $path := $notificationTopics -}}
+      {{- $normalized := $rawTopic -}}
+      {{- if ne $cluster.provider "redpanda" -}}
+        {{- $normalized = include "ksvc.kafkaTopicName" $rawTopic -}}
+      {{- end -}}
+      {{- if hasKey $topicOwners $normalized -}}
+        {{- $existing := index $topicOwners $normalized -}}
+        {{- if ne $existing.raw $rawTopic -}}
+          {{- fail (printf "Kafka topic collision: %s ('%s') and %s ('%s') both resolve to KafkaTopic name '%s'; use distinct topic names" $existing.path $existing.raw $path $rawTopic $normalized) -}}
+        {{- end -}}
+      {{- else -}}
+        {{- $_ := set $topicOwners $normalized (dict "raw" $rawTopic "path" $path) -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}

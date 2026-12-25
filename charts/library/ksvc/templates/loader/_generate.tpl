@@ -698,6 +698,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
           "initialOffset" "latest"
           "sink" $event.sink
           "bypassBroker" true
+          "_ksvcSyntheticNotificationSource" true
           "delivery" $event.delivery
           "dlq" $event.dlq
           "net" $net
@@ -743,7 +744,8 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
         {{- $_ := set $tls "keyKey" "tls.key" -}}
       {{- end -}}
       {{- if and $sasl.enabled (eq $cluster.auth.type "scram") (not $sasl.userSecret) -}}
-        {{- $_ := set $sasl "userSecret" (include "ksvc.kafkaSourceSaslTypeSecretName" (dict "root" $ "key" $key)) -}}
+        {{- $saslSecretHelper := ternary "ksvc.notificationKafkaSourceSaslTypeSecretName" "ksvc.kafkaSourceSaslTypeSecretName" (and (kindIs "map" $merged) (eq (index $merged "_ksvcSyntheticNotificationSource" | default false) true)) -}}
+        {{- $_ := set $sasl "userSecret" (include $saslSecretHelper (dict "root" $ "key" $key)) -}}
       {{- end -}}
       {{- if and $sasl.enabled (eq $cluster.auth.type "scram") (not $sasl.passwordSecret) -}}
         {{- $_ := set $sasl "passwordSecret" (include "ksvc.kafkaUserSecretName" $) -}}
