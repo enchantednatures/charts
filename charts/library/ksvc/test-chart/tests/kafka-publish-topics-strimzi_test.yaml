@@ -157,6 +157,20 @@ tests:
           path: spec.topicName
           value: Outgoing_Events
 
+  - it: accepts a dotted DNS-1123 subdomain publish topic
+    set:
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: events.orders-v1.2026
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: events.orders-v1.2026
+      - notExists:
+          path: spec.topicName
+
   - it: clamps an explicit replicationFactor to the existing maximum
     set:
       kafka.cluster.replicas: 3

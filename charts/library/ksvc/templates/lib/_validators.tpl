@@ -414,7 +414,7 @@ Call this from the loader to catch misconfigurations early.
         {{- end -}}
       {{- else -}}
         {{- $sanitized = include "ksvc.kafkaTopicName" $topic -}}
-        {{- if or (eq $sanitized "") (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $sanitized)) -}}
+        {{- if not (include "ksvc.validate.dns1123Subdomain" $sanitized) -}}
           {{- fail (printf "kafka.topics.%s.topic must sanitize to a DNS-1123 subdomain for Strimzi (got %v)" $key $topic) -}}
         {{- end -}}
       {{- end -}}

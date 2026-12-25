@@ -241,7 +241,7 @@
         },
         "topics": {
           "type": "object",
-          "description": "Map of chart-managed publish topic entries. Keys must be DNS-1123 labels; each entry's topic defaults to the key when omitted or explicitly empty, partitions to kafka.cluster.topics.partitions, and replicationFactor to the existing ksvc.kafkaTopicReplicationFactor clamp. Redpanda topic names must be DNS-1123 subdomains (dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters, max 253 characters total); Strimzi sanitizes metadata names with ksvc.kafkaTopicName. Requires kafka.cluster.enabled=true.",
+          "description": "Map of chart-managed publish topic entries. Keys must be DNS-1123 labels; each entry's topic defaults to the key when omitted or explicitly empty, partitions to kafka.cluster.topics.partitions, and replicationFactor to the existing ksvc.kafkaTopicReplicationFactor clamp. Redpanda topic names must be DNS-1123 subdomains (dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters, max 253 characters total); Strimzi sanitizes metadata names with ksvc.kafkaTopicName and validates the sanitized name as a DNS-1123 subdomain. Requires kafka.cluster.enabled=true.",
           "propertyNames": {
             "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
             "maxLength": 63
@@ -1527,7 +1527,7 @@
       "properties": {
         "topic": {
           "type": "string",
-          "description": "Kafka topic name. Defaults to the kafka.topics map key when omitted or explicitly empty. For Redpanda, must be a DNS-1123 subdomain: dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters (hyphens internal only, no empty labels), max 253 characters total."
+          "description": "Kafka topic name. Defaults to the kafka.topics map key when omitted or explicitly empty. For Redpanda, must be a DNS-1123 subdomain; for Strimzi, ksvc.kafkaTopicName sanitization must produce a DNS-1123 subdomain: dot-separated labels of 1-63 lowercase alphanumeric/hyphen characters (hyphens internal only, no empty labels), max 253 characters total."
         },
         "partitions": {
           "type": "integer",

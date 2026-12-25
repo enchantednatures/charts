@@ -160,6 +160,51 @@ tests:
       - failedTemplate:
           errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got Bad Topic)"
 
+  - it: rejects a Strimzi publish topic with an empty component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: bad..topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got bad..topic)"
+
+  - it: rejects a Strimzi publish topic with a leading dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: .bad-topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got .bad-topic)"
+
+  - it: rejects a Strimzi publish topic with a trailing dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: bad-topic.
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got bad-topic.)"
+
+  - it: rejects a Strimzi publish topic with a leading hyphen in a component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: foo.-bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got foo.-bar)"
+
+  - it: rejects a Strimzi publish topic with a trailing hyphen in a component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: foo-.bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got foo-.bar)"
+
   - it: rejects two kafka.topics entries resolving to the same topic
     set:
       kafka.cluster.enabled: true
