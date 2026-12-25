@@ -642,7 +642,11 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
         {{- if not $event.sink -}}
           {{- fail (printf "objectBuckets.%s.notifications.events.%s.sink is required when the event is enabled" $bucketKey $eventName) -}}
         {{- end -}}
-        {{- $sourceKey := printf "s3-%s-%s" $bucketKey $eventName | lower | replace "_" "-" | trunc 63 | trimSuffix "-" -}}
+        {{- $sourceKeyBase := printf "s3-%s-%s" $bucketKey $eventName | lower | replace "_" "-" -}}
+        {{- $sourceKey := $sourceKeyBase | trunc 63 | trimSuffix "-" -}}
+        {{- if gt (len $sourceKeyBase) 63 -}}
+          {{- $sourceKey = include "ksvc.hashTruncateName" (dict "name" $sourceKeyBase "maxLength" 63) -}}
+        {{- end -}}
         {{- if hasKey $kafka.sources $sourceKey -}}
           {{- fail (printf "objectBuckets.%s.notifications.events.%s derives KafkaSource key %s, which collides with kafka.sources.%s" $bucketKey $eventName $sourceKey $sourceKey) -}}
         {{- end -}}
@@ -667,7 +671,11 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
           {{- end -}}
           {{- $_ := set $net "tls" $netTLS -}}
         {{- end -}}
-        {{- $consumerGroup := printf "%s-s3-%s-%s-consumers" (include "ksvc.fullname" $) $bucketKey $eventName | lower | replace "_" "-" | trunc 63 | trimSuffix "-" -}}
+        {{- $consumerGroupBase := printf "%s-s3-%s-%s-consumers" (include "ksvc.fullname" $) $bucketKey $eventName | lower | replace "_" "-" -}}
+        {{- $consumerGroup := $consumerGroupBase | trunc 63 | trimSuffix "-" -}}
+        {{- if gt (len $consumerGroupBase) 63 -}}
+          {{- $consumerGroup = include "ksvc.hashTruncateName" (dict "name" $consumerGroupBase "maxLength" 63) -}}
+        {{- end -}}
         {{- $source := dict
           "topic" $topicName
           "consumerGroup" $consumerGroup
@@ -712,7 +720,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
       {{- if and $tls.enabled (not $tls.caCertSecret) -}}
         {{- $_ := set $tls "caCertSecret" (include "ksvc.kafkaClientCASecretName" $) -}}
       {{- end -}}
-      {{- if and $tls.enabled $cluster.tls.certManager.enabled $cluster.tls.certManager.clientAuth (not $tls.certSecret) -}}
+      {{- if and $tls.enabled $cluster.tls.certManager.enabled $cluster.tls.certManager.clientAuth (not $tls.certSecret) (not $tls.keySecret) -}}
         {{- $clientSecret := include "ksvc.kafkaClientTLSSecretName" $ -}}
         {{- $_ := set $tls "certSecret" $clientSecret -}}
         {{- $_ := set $tls "certKey" "tls.crt" -}}

@@ -133,6 +133,22 @@ collide.
 {{- end }}
 
 {{/*
+ksvc.hashTruncateName — Truncate an overlong derived name to maxLength (63 by
+default) by keeping a sanitized prefix and appending a deterministic 8-character
+sha256 suffix. Callers only invoke this when the original name exceeds the
+limit, so short-name outputs remain byte-identical to their legacy rendering.
+Expects context: dict with "name" and optional "maxLength".
+*/}}
+{{- define "ksvc.hashTruncateName" -}}
+{{- $name := .name -}}
+{{- $max := int (.maxLength | default 63) -}}
+{{- $hash := sha256sum $name | trunc 8 -}}
+{{- $prefixLen := int (sub $max 9) -}}
+{{- $prefix := trunc $prefixLen ($name | lower | replace "_" "-") | trimSuffix "-" -}}
+{{- printf "%s-%s" $prefix $hash -}}
+{{- end }}
+
+{{/*
 ksvc.hasObjectBucketNotifications — "true" when at least one enabled bucket
 notification exists. Used to decide whether to render Kafka topic resources.
 */}}
@@ -209,7 +225,12 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- end }}
 
 {{- define "ksvc.kafkaSourceName" -}}
-{{- printf "%s-%s-kafka-source" (include "ksvc.fullname" .root) .key | trunc 63 | trimSuffix "-" }}
+{{- $base := printf "%s-%s-kafka-source" (include "ksvc.fullname" .root) .key -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
 {{- end }}
 
 {{- define "ksvc.pingSourceName" -}}
@@ -217,11 +238,21 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- end }}
 
 {{- define "ksvc.kafkaDlqName" -}}
-{{- printf "%s-%s-dlq" (include "ksvc.fullname" .root) .key | trunc 63 | trimSuffix "-" }}
+{{- $base := printf "%s-%s-dlq" (include "ksvc.fullname" .root) .key -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
 {{- end }}
 
 {{- define "ksvc.kafkaConsumerGroup" -}}
-{{- printf "%s-%s-consumers" (include "ksvc.fullname" .root) .key }}
+{{- $base := printf "%s-%s-consumers" (include "ksvc.fullname" .root) .key -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base -}}
+{{- end -}}
 {{- end }}
 
 {{- define "ksvc.kafkaBrokerName" -}}
@@ -241,7 +272,12 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- end }}
 
 {{- define "ksvc.kafkaSourceSaslTypeSecretName" -}}
-{{- printf "%s-%s-kafka-sasl-type" (include "ksvc.fullname" .root) .key | trunc 63 | trimSuffix "-" | replace "_" "-" }}
+{{- $base := printf "%s-%s-kafka-sasl-type" (include "ksvc.fullname" .root) .key -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- end -}}
 {{- end }}
 
 {{- define "ksvc.kafkaClusterName" -}}
