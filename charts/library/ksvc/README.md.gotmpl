@@ -29,6 +29,7 @@ Consumer Chart
               ├── Kafka Broker (kafka.broker.enabled, opt-in)
               │     ├── Broker ConfigMap
               │     └── Broker
+              ├── Schema Registry connection ConfigMap (kafka.schemaRegistry.enabled, opt-in)
               ├── Per-source loop (kafka.sources map)
               │     ├── KafkaSource
               │     └── DLQ Knative Service (opt-in)
@@ -58,6 +59,7 @@ Consumer Chart
 | DLQ Service | `<release>-<source-key>-dlq` |
 | Broker ConfigMap | `<release>-kafka-broker-config` (when `kafka.broker.enabled: true`) |
 | Broker | `<release>-kafka-broker` (when `kafka.broker.enabled: true`) |
+| Schema registry ConfigMap | `<release>-schema-registry-connection` (when `kafka.schemaRegistry.enabled: true`) |
 | Trigger | `<release>-<trigger-key>-trigger` (per `kafka.triggers` entry) |
 | Trigger DLQ Service | `<release>-<trigger-key>-trigger-dlq` (per trigger with `dlq.enabled: true`) |
 | PingSource | `<release>-<source-key>-ping-source` (per `pingsources` entry) |
@@ -85,7 +87,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
     ```yaml
     dependencies:
       - name: ksvc
-        version: 1.3.0
+        version: 2.1.0
         repository: oci://ghcr.io/enchantednatures/charts
     ```
 
@@ -120,6 +122,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
 | **Kafka DLQ** | Knative Service (per source with `dlq.enabled: true`) | Per-source |
 | **Kafka Broker (opt-in)** | ConfigMap + Broker (when `kafka.broker.enabled: true`) | Global |
 | **Kafka Triggers (opt-in)** | Trigger + optional Knative Service DLQ (per entry in `kafka.triggers`) | Per-trigger |
+| **Schema Registry (opt-in)** | Connection ConfigMap (when `kafka.schemaRegistry.enabled: true`; external registry references only) | Global |
 | **PingSource** | PingSource (per entry in `pingsources`) | Per-source |
 | **PostgreSQL** | Cluster, Pooler, ObjectStore, ScheduledBackup, PodMonitor, PrometheusRule | Global |
 | **DragonflyDB** | Dragonfly | Global |
@@ -148,6 +151,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 | cert-manager integration | Stable | Follows the versioning policy. |
 | Managed Kafka (Strimzi and Redpanda) | Experimental | May change in a minor release. |
 | Kafka Broker and Trigger | Experimental | May change in a minor release. |
+| Schema registry (`kafka.schemaRegistry`) | Experimental | Phase 1 external/existing registry connection metadata only; managed registry deployment and service-level binding are follow-ups. |
 | Kyverno guardrails | Experimental | May change in a minor release. |
 
 ## Values Reference
@@ -377,6 +381,42 @@ spec:
 ```
 
 Helm's `--wait` behavior differs from Flux and does not reliably gate on custom-resource readiness, so verify the CR conditions separately when using Helm directly. To shorten the wait surface, disable unused optional resources (`kafka.broker.enabled`, `kafka.triggers`, and SCRAM authentication), or run the managed Kafka stack in its own HelmRelease and point the application release at it through `kafka.bootstrapServers`.
+
+### Schema Registry (Opt-In, Experimental)
+
+Phase 1 supports an external/existing schema registry such as Apicurio Registry or Redpanda's built-in schema registry. The chart does not deploy a registry; it renders one `<release>-schema-registry-connection` `ConfigMap` with non-secret connection metadata and existing-Secret references. External registry use does not require `kafka.cluster.enabled: true`.
+
+Set `kafka.schemaRegistry.enabled: true` and provide `endpoint`:
+
+```yaml
+kafka:
+  schemaRegistry:
+    enabled: true
+    endpoint: https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+    compatibility: BACKWARD
+    auth:
+      enabled: true
+      existingSecret:
+        name: schema-registry-auth
+      tokenKey: token
+    tls:
+      enabled: true
+      caCertSecret: schema-registry-ca
+      caCertKey: ca.crt
+      certSecret: schema-registry-client-tls
+      certKey: tls.crt
+      keySecret: schema-registry-client-tls
+      keyKey: tls.key
+```
+
+*   `endpoint` is required when enabled and must be an `http://` or `https://` URL with a host and an optional port between 1 and 65535.
+*   `compatibility` accepts the Confluent-compatible modes `BACKWARD`, `BACKWARD_TRANSITIVE`, `FORWARD`, `FORWARD_TRANSITIVE`, `FULL`, `FULL_TRANSITIVE`, and `NONE` (default `BACKWARD`).
+*   Auth is bearer-token only by reference: `auth.enabled: true` requires `auth.existingSecret.name` (a valid Kubernetes Secret name: DNS-1123 subdomain, each dot-separated label 1-63 characters, max 253 total) and a non-empty, valid `auth.tokenKey` (default `token`). Inline credentials are not accepted or rendered.
+*   TLS references use the same naming as `kafka.sources.*.net.tls`: `caCertSecret`/`caCertKey` (default `ca.crt`), `certSecret`/`certKey` (default `tls.crt`), and `keySecret`/`keyKey` (default `tls.key`). Client `certSecret` and `keySecret` must be provided together as a pair. A key is validated only when its paired Secret reference is set, so `tls.enabled: true` with no references requires no keys; any referenced Secret names and keys must be valid Kubernetes names/keys. `kafka.schemaRegistry`, `auth`, `tls`, and `auth.existingSecret` must be maps and accept only their documented fields; unknown keys (including inline credentials such as `auth.username`/`auth.password`) fail rendering.
+*   The ConfigMap always sets `endpoint` and `compatibility`. When auth is enabled it adds `auth.existingSecret.name` and `auth.tokenKey`; when TLS is enabled it adds `tls.caCertSecret`/`tls.caCertKey`, `tls.certSecret`/`tls.certKey`, and `tls.keySecret`/`tls.keyKey` for the references that are set. No credential values are copied into the ConfigMap, and disabled sections render nothing.
+*   When `kafka.schemaRegistry.enabled` is false or unset, no ConfigMap is rendered and existing output is unchanged.
+
+Managed registry deployment (for example Redpanda's built-in registry or an Apicurio Registry) and automatic service-level binding to the connection ConfigMap are documented follow-ups.
 
 ## PingSource Event Sources (Map)
 
@@ -826,6 +866,7 @@ The [examples/](../../../examples/) directory contains reference implementations
 *   **kafka-source-net** — KafkaSource with TLS and SASL against an external Kafka cluster.
 *   **kafka-strimzi** — Managed Strimzi cluster with TLS, SCRAM, topics, users, and a shared project topic.
 *   **kafka-redpanda** — Managed Redpanda cluster with managed topics and a shared project topic.
+*   **kafka-schema-registry** — External schema registry connection ConfigMap with placeholder auth and TLS Secret references.
 *   **generated-managed-kafka** — Values snapshot from a generated managed-Redpanda project with a Broker, Triggers, DLQ sources, and Ceph RGW bucket notifications.
 *   **dragonfly-cache** — Knative service with DragonflyDB caching, auth, TLS, and snapshots.
 *   **longrunning-websocket** — Websocket gateway as a standard Deployment workload with a ClientIP core Service, a PodDisruptionBudget, and a preStop drain delay.

@@ -10,6 +10,25 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.1.0] - 2026-12-23
+
+### Added
+
+- **Experimental:** opt-in external/existing schema registry support through
+  `kafka.schemaRegistry`. When enabled, the chart renders one deterministic
+  `<release>-schema-registry-connection` `ConfigMap` containing `endpoint`,
+  `compatibility`, and optional auth/TLS Secret reference metadata; it never
+  accepts or renders inline credentials. Render-time validation covers the
+  http(s) endpoint URL (including optional port 1-65535), the
+  Confluent-compatible compatibility enum, Kubernetes Secret names/key
+  references plus client cert/key pairing, nested map shapes, and unknown-key
+  rejection (including inline auth credentials). External
+  registry use does not require `kafka.cluster.enabled`. Managed registry
+  deployments and automatic service-level binding remain documented
+  follow-ups.
+- `examples/kafka-schema-registry/` showing an external registry connection
+  with placeholder auth and TLS Secret names.
+
 ## [2.0.0] - 2026-11-22
 
 ### Added

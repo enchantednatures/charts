@@ -228,6 +228,86 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         "Additional properties are not allowed",
     ),
     (
+        "invalid kafka schema registry compatibility mode",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example.svc.cluster.local:8443",
+                "compatibility": "FULL_ALL",
+            },
+        ),
+        "'FULL_ALL' is not one of",
+    ),
+    (
+        "unknown kafka schema registry field",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {"enabled": True, "endpoint": "https://schema-registry.example", "unexpected": True},
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "kafka schema registry rejects inline auth credentials",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example",
+                "auth": {"enabled": True, "username": "user", "password": "secret"},
+            },
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "kafka schema registry auth enabled must be boolean",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example",
+                "auth": {"enabled": "yes"},
+            },
+        ),
+        "'yes' is not of type 'boolean'",
+    ),
+    (
+        "kafka schema registry Secret name label longer than 63 characters",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example",
+                "auth": {"enabled": True, "existingSecret": {"name": "a" * 64 + ".auth"}},
+            },
+        ),
+        "does not match",
+    ),
+    (
+        "kafka schema registry Secret name with empty component",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example",
+                "auth": {"enabled": True, "existingSecret": {"name": "schema..auth"}},
+            },
+        ),
+        "does not match",
+    ),
+    (
+        "unknown kafka schema registry tls field",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example",
+                "tls": {"enabled": True, "extra": "x"},
+            },
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
         "unknown redpanda cluster field",
         mutate(["kafka", "cluster", "redpanda", "unexpected"], True),
         "Additional properties are not allowed",
@@ -348,6 +428,55 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
         mutate(
             ["services", "api", "objectBuckets"],
             {"uploads": {"mode": "env", "envNames": {"bucketName": "S3_BUCKET"}}},
+        ),
+    ),
+    (
+        "kafka schema registry plaintext external registry",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3",
+                "compatibility": "FULL_TRANSITIVE",
+            },
+        ),
+    ),
+    (
+        "kafka schema registry with auth and TLS Secret references",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example.svc.cluster.local:8443",
+                "auth": {
+                    "enabled": True,
+                    "existingSecret": {"name": "schema-registry-auth"},
+                    "tokenKey": "token",
+                },
+                "tls": {
+                    "enabled": True,
+                    "caCertSecret": "schema-registry-ca",
+                    "caCertKey": "ca.crt",
+                    "certSecret": "schema-registry-client-tls",
+                    "certKey": "tls.crt",
+                    "keySecret": "schema-registry-client-tls",
+                    "keyKey": "tls.key",
+                },
+            },
+        ),
+    ),
+    (
+        "kafka schema registry dotted Secret name with 63-char label",
+        mutate(
+            ["kafka", "schemaRegistry"],
+            {
+                "enabled": True,
+                "endpoint": "https://schema-registry.example.svc.cluster.local:8443",
+                "auth": {
+                    "enabled": True,
+                    "existingSecret": {"name": "a" * 63 + ".b.schema-registry-auth"},
+                },
+            },
         ),
     ),
     (

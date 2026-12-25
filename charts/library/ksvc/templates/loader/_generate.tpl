@@ -7,6 +7,10 @@ merged. We must apply defaults explicitly before rendering.
 */}}
 {{- define "ksvc.loader.generate" -}}
 
+  {{/* Validate shapes before defaults are merged so non-map values are not
+       silently replaced or allowed to fail with cryptic template errors. */}}
+  {{- include "ksvc.validate.kafkaSchemaRegistryShapes" . -}}
+
   {{/* ============================================================ */}}
   {{/* Apply defaults for values not provided by the consumer       */}}
   {{/* ============================================================ */}}
@@ -114,6 +118,14 @@ merged. We must apply defaults explicitly before rendering.
   {{- include "ksvc.class.kafkaBrokerConfig" . | nindent 0 }}
 ---
   {{- include "ksvc.class.kafkaBroker" . | nindent 0 }}
+  {{- end }}
+
+  {{- if and .Values.kafka .Values.kafka.schemaRegistry .Values.kafka.schemaRegistry.enabled }}
+  {{/* ============================================================ */}}
+  {{/* Schema Registry connection metadata (external registry)      */}}
+  {{/* ============================================================ */}}
+---
+  {{- include "ksvc.class.kafkaSchemaRegistryConfig" . | nindent 0 }}
   {{- end }}
 
   {{/* ============================================================ */}}
@@ -438,7 +450,20 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     )
   -}}
 
+  {{- $schemaRegistryDefaults := dict
+    "enabled" false
+    "endpoint" ""
+    "compatibility" "BACKWARD"
+    "auth" (dict "enabled" false "existingSecret" (dict "name" "") "tokenKey" "token")
+    "tls" (dict "enabled" false "caCertSecret" "" "caCertKey" "ca.crt" "certSecret" "" "certKey" "tls.crt" "keySecret" "" "keyKey" "tls.key")
+  -}}
+
   {{- $kafka := $kafkaValues -}}
+  {{- $rawSchemaRegistry := $kafka.schemaRegistry | default dict -}}
+  {{- if not (kindIs "map" $rawSchemaRegistry) -}}
+    {{- $rawSchemaRegistry = dict -}}
+  {{- end -}}
+  {{- $_ := set $kafka "schemaRegistry" (mustMergeOverwrite (deepCopy $schemaRegistryDefaults) $rawSchemaRegistry) -}}
   {{- $_ := set $kafka "bootstrapServers" $defaultBootstrap -}}
   {{- if or (not (hasKey $kafka "sources")) (not $kafka.sources) -}}
     {{- $_ := set $kafka "sources" dict -}}

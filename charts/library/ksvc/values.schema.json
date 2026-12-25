@@ -232,6 +232,80 @@
             }
           }
         },
+        "schemaRegistry": {
+          "type": "object",
+          "description": "External/existing schema registry connection (phase 1). Disabled by default.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "endpoint": {
+              "type": "string",
+              "description": "Schema registry base URL (http:// or https:// with a host and optional port 1-65535); required when enabled"
+            },
+            "compatibility": {
+              "type": "string",
+              "enum": [
+                "BACKWARD",
+                "BACKWARD_TRANSITIVE",
+                "FORWARD",
+                "FORWARD_TRANSITIVE",
+                "FULL",
+                "FULL_TRANSITIVE",
+                "NONE"
+              ]
+            },
+            "auth": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "existingSecret": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "$ref": "#/$defs/schemaRegistrySecretName"
+                    }
+                  }
+                },
+                "tokenKey": {
+                  "type": "string"
+                }
+              }
+            },
+            "tls": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "caCertSecret": {
+                  "$ref": "#/$defs/schemaRegistrySecretName"
+                },
+                "caCertKey": {
+                  "type": "string"
+                },
+                "certSecret": {
+                  "$ref": "#/$defs/schemaRegistrySecretName"
+                },
+                "certKey": {
+                  "type": "string"
+                },
+                "keySecret": {
+                  "$ref": "#/$defs/schemaRegistrySecretName"
+                },
+                "keyKey": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
         "sources": {
           "type": "object",
           "description": "Map of KafkaSource entries. Each key becomes: <release-name>-<key>-kafka-source",
@@ -852,6 +926,12 @@
     "services"
   ],
   "$defs": {
+    "schemaRegistrySecretName": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$",
+      "description": "Kubernetes Secret name (DNS-1123 subdomain; each dot-separated label 1-63 characters, total max 253); empty when unset"
+    },
     "objectBucketEntry": {
       "type": "object",
       "additionalProperties": false,
