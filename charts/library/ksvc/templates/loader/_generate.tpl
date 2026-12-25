@@ -548,10 +548,25 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     {{- end -}}
     {{- $eventsRaw := dict -}}
     {{- range $eventName, $eventRaw := $raw -}}
-      {{- if has $eventName $eventOrder -}}{{- $_ := set $eventsRaw $eventName $eventRaw -}}{{- end -}}
+      {{- if has $eventName $eventOrder -}}
+        {{- if kindIs "map" $eventRaw -}}
+          {{- $_ := set $eventsRaw $eventName (deepCopy $eventRaw) -}}
+        {{- else if not (kindIs "invalid" $eventRaw) -}}
+          {{- $_ := set $eventsRaw $eventName $eventRaw -}}
+        {{- end -}}
+      {{- end -}}
     {{- end -}}
     {{- range $eventName, $eventRaw := $rawEvents -}}
-      {{- $_ := set $eventsRaw $eventName $eventRaw -}}
+      {{- if kindIs "map" $eventRaw -}}
+        {{- $existing := index $eventsRaw $eventName -}}
+        {{- if kindIs "map" $existing -}}
+          {{- $_ := set $eventsRaw $eventName (mustMergeOverwrite (deepCopy $existing) (deepCopy $eventRaw)) -}}
+        {{- else -}}
+          {{- $_ := set $eventsRaw $eventName (deepCopy $eventRaw) -}}
+        {{- end -}}
+      {{- else if not (kindIs "invalid" $eventRaw) -}}
+        {{- $_ := set $eventsRaw $eventName $eventRaw -}}
+      {{- end -}}
     {{- end -}}
     {{- $enabledAll := false -}}
     {{- if hasKey $raw "enabled" -}}{{- $enabledAll = ($raw.enabled | default false) -}}{{- end -}}

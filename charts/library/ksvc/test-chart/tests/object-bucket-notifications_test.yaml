@@ -75,6 +75,81 @@ tests:
           path: spec.filter.keyFilters[0].value
           value: uploads/
 
+  - it: should merge legacy notification fields with notifications.events
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.put.prefix: uploads/
+      objectBuckets.uploads.notifications.put.filter.keyFilters:
+        - name: suffix
+          value: .tmp
+      objectBuckets.uploads.notifications.events.put.sink: api
+    asserts:
+      - equal:
+          path: spec.filter.keyFilters[0].name
+          value: prefix
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: spec.filter.keyFilters[0].value
+          value: uploads/
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: spec.filter.keyFilters[1].name
+          value: suffix
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: spec.filter.keyFilters[1].value
+          value: .tmp
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: metadata.name
+          value: test-release-s3-uploads-put-kafka-source
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - equal:
+          path: spec.sink.ref.name
+          value: test-release-api
+        documentSelector:
+          path: kind
+          value: KafkaSource
+
+  - it: should let notifications.events override conflicting legacy notification fields
+    set:
+      kafka.cluster.enabled: true
+      objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.put.sink: worker
+      objectBuckets.uploads.notifications.put.prefix: legacy/
+      objectBuckets.uploads.notifications.events.put.sink: api
+      objectBuckets.uploads.notifications.events.put.prefix: events/
+    asserts:
+      - equal:
+          path: spec.filter.keyFilters[0].value
+          value: events/
+        documentSelector:
+          path: kind
+          value: CephBucketNotification
+      - equal:
+          path: spec.sink.ref.name
+          value: test-release-api
+        documentSelector:
+          path: kind
+          value: KafkaSource
+      - notEqual:
+          path: spec.sink.ref.name
+          value: test-release-worker
+        documentSelector:
+          path: kind
+          value: KafkaSource
+
   - it: should render one source per enabled event with its own partition count and filter
     set:
       kafka.cluster.enabled: true

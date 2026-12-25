@@ -1,0 +1,46 @@
+suite: object bucket notification long fullname default topic names
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  kafka.cluster.enabled: true
+  kafka.cluster.topics.create: false
+  objectBuckets.uploads.storageClassName: ceph-bucket
+  objectBuckets.uploads.objectStore.name: ceph-objectstore
+  objectBuckets.uploads.objectStore.namespace: rook-ceph
+  objectBuckets.uploads.notifications.enabled: true
+  objectBuckets.uploads.notifications.sink: api
+  objectBuckets.uploads.notifications.events.put.enabled: true
+  objectBuckets.uploads.notifications.events.delete.enabled: true
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: should hash distinct valid default topic names for a long fullname
+    set:
+      global.fullnameOverride: ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+    asserts:
+      - equal:
+          path: kind
+          value: CephBucketTopic
+        documentSelector:
+          path: metadata.name
+          value: cccccccccccccccccccccccccccccccccccccccccccccccccccccc-0fba73ff
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: cccccccccccccccccccccccccccccccccccccccccccccccccccccc-0fba73ff
+      - equal:
+          path: kind
+          value: CephBucketTopic
+        documentSelector:
+          path: metadata.name
+          value: cccccccccccccccccccccccccccccccccccccccccccccccccccccc-34777dda
+      - matchRegex:
+          path: metadata.name
+          pattern: "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+        documentSelector:
+          path: metadata.name
+          value: cccccccccccccccccccccccccccccccccccccccccccccccccccccc-34777dda

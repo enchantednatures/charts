@@ -57,6 +57,12 @@ OCI artifact, so a patch or prerelease does not need its own entry here. The
   `CephBucketTopic` Kafka Secret references. `disableVerifySSL` defaults to
   `true` when TLS is enabled because Rook has no CA reference for Kafka topics;
   set it to `false` only when the RGW pods trust the Kafka CA.
+- Long derived `KafkaSource`, DLQ, and SASL type Secret names, notification
+  resource and Secret names, default notification topic names, and cert-manager
+  Kafka TLS resource names are now hash-truncated to stay within Kubernetes'
+  63-character limit and avoid collisions. Short names are unchanged.
+  `KafkaSource` consumer group IDs remain untruncated so existing sources keep
+  their offsets.
 
 ## [2.0.0] - 2026-11-22
 

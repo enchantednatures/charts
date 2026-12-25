@@ -16,6 +16,20 @@ ksvc.kafkaCASecretName.
 {{- $selfSignedName := include "ksvc.kafkaTLSIssuerName" . -}}
 {{- $caSecretName := include "ksvc.kafkaCASecretName" . -}}
 {{- $caIssuerName := include "ksvc.kafkaCAIssuerName" . -}}
+{{- $caBase := printf "%s-kafka-ca" $name -}}
+{{- $caCertName := $caBase | trunc 63 | trimSuffix "-" -}}
+{{- $caCommonName := $caBase -}}
+{{- if gt (len $caBase) 63 -}}
+{{- $caCertName = include "ksvc.hashTruncateName" (dict "name" $caBase "maxLength" 63) -}}
+{{- $caCommonName = $caCertName -}}
+{{- end -}}
+{{- $clientBase := printf "%s-kafka-client" $name -}}
+{{- $clientCertName := $clientBase | trunc 63 | trimSuffix "-" -}}
+{{- $clientCommonName := $clientBase -}}
+{{- if gt (len $clientBase) 63 -}}
+{{- $clientCertName = include "ksvc.hashTruncateName" (dict "name" $clientBase "maxLength" 63) -}}
+{{- $clientCommonName = $clientCertName -}}
+{{- end -}}
 {{- $issuerName := $cm.issuerRef.name | default "" -}}
 {{- $issuerKind := $cm.issuerRef.kind | default "ClusterIssuer" -}}
 {{- $issuerGroup := $cm.issuerRef.group | default "cert-manager.io" -}}
@@ -39,7 +53,7 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ printf "%s-kafka-ca" $name | trunc 63 | trimSuffix "-" }}
+  name: {{ $caCertName }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "ksvc.labels" . | nindent 4 }}
@@ -47,7 +61,7 @@ metadata:
 spec:
   secretName: {{ $caSecretName }}
   isCA: true
-  commonName: {{ printf "%s-kafka-ca" $name | quote }}
+  commonName: {{ $caCommonName | quote }}
   usages:
     - cert sign
     - crl sign
@@ -76,14 +90,14 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ printf "%s-kafka-client" $name | trunc 63 | trimSuffix "-" }}
+  name: {{ $clientCertName }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "ksvc.labels" . | nindent 4 }}
     app.kubernetes.io/component: kafka-tls
 spec:
   secretName: {{ include "ksvc.kafkaClientTLSSecretName" . }}
-  commonName: {{ printf "%s-kafka-client" $name | quote }}
+  commonName: {{ $clientCommonName | quote }}
   usages:
     - client auth
   privateKey:

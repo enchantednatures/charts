@@ -18,3 +18,12 @@ tests:
       - matchRegex:
           path: "spec.bootstrapServers[0]"
           pattern: "^a{47}-kafka-bootstrap\\.test-ns\\.svc\\.cluster\\.local:9092$"
+
+  - it: should keep the untruncated consumer group id for a long-named source
+    documentSelector:
+      path: kind
+      value: KafkaSource
+    asserts:
+      - equal:
+          path: spec.consumerGroup
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-events-consumers

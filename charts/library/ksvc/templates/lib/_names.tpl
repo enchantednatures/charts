@@ -107,7 +107,12 @@ Expects context: dict with "root", "bucketKey", and "eventKey".
 {{- $topic = replace "{bucket}" .bucketKey $topic -}}
 {{- $topic = replace "{event}" .eventKey $topic -}}
 {{- $topic = replace "{namespace}" .root.Release.Namespace $topic -}}
-{{- $topic | lower | replace "_" "-" | trunc 63 | trimSuffix "-" -}}
+{{- $topic = $topic | lower | replace "_" "-" -}}
+{{- if gt (len $topic) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $topic "maxLength" 63) -}}
+{{- else -}}
+{{- $topic | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 
@@ -252,12 +257,7 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- end }}
 
 {{- define "ksvc.kafkaConsumerGroup" -}}
-{{- $base := printf "%s-%s-consumers" (include "ksvc.fullname" .root) .key -}}
-{{- if gt (len $base) 63 -}}
-{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
-{{- else -}}
-{{- $base -}}
-{{- end -}}
+{{- printf "%s-%s-consumers" (include "ksvc.fullname" .root) .key -}}
 {{- end }}
 
 {{- define "ksvc.kafkaBrokerName" -}}
@@ -300,7 +300,12 @@ ksvc.kafkaTLSIssuerName / ksvc.kafkaCASecretName / ksvc.kafkaCAIssuerName —
 cert-manager resources backing the chart-managed Kafka TLS chain.
 */}}
 {{- define "ksvc.kafkaTLSIssuerName" -}}
-{{- printf "%s-kafka-selfsigned" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- $base := printf "%s-kafka-selfsigned" (include "ksvc.fullname" .) -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- end -}}
 {{- end }}
 
 {{- define "ksvc.kafkaCASecretName" -}}
@@ -311,7 +316,12 @@ cert-manager resources backing the chart-managed Kafka TLS chain.
 {{- if $override -}}
 {{- $override -}}
 {{- else -}}
-{{- printf "%s-kafka-ca" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- $base := printf "%s-kafka-ca" (include "ksvc.fullname" .) -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 
@@ -323,12 +333,22 @@ cert-manager resources backing the chart-managed Kafka TLS chain.
 {{- if $override -}}
 {{- $override -}}
 {{- else -}}
-{{- printf "%s-kafka-ca-issuer" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- $base := printf "%s-kafka-ca-issuer" (include "ksvc.fullname" .) -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- end -}}
 {{- end -}}
 {{- end }}
 
 {{- define "ksvc.kafkaClientTLSSecretName" -}}
-{{- printf "%s-kafka-client-tls" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- $base := printf "%s-kafka-client-tls" (include "ksvc.fullname" .) -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base | trunc 63 | trimSuffix "-" | replace "_" "-" -}}
+{{- end -}}
 {{- end }}
 
 {{/*

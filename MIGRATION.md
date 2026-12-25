@@ -21,7 +21,7 @@ to show the exact shape being replaced.
 | `0.10.0` | Managed Kafka and eventing | Optionally enable `kafka.cluster`, `kafka.broker` / `kafka.triggers`, and `kafka.sources.<key>.net`. |
 | `1.0.0` | API freeze | Remove `services.<key>.flagger.metrics.prometheusAddress`; `kafka.sources.<key>.topic` is optional; review `global.nameOverride`; review `objectBuckets` key lengths and `bucketRef` defaults. |
 | `2.0.0` | Managed Kafka topic ownership | Remove provider auto-create overrides (`auto_create_topics_enabled` / `auto.create.topics.enable`) while `kafka.cluster.topics.create: true`; rendering now fails. |
-| `2.1.0` | Authenticated bucket notifications | Optional. Set `objectBuckets.<key>.notifications.events.<event>.mechanism`, Secret refs, or TLS fields to target SCRAM-enabled managed Kafka. The authenticated/TLS path is Experimental and requires Rook >= 1.18 for Secret refs. |
+| `2.1.0` | Authenticated bucket notifications | Optional. Set `objectBuckets.<key>.notifications.events.<event>.mechanism`, Secret refs, or TLS fields to target SCRAM-enabled managed Kafka. The authenticated/TLS path is Experimental and requires Rook >= 1.18 for Secret refs. Long derived resource/topic/Secret names are hash-truncated; consumer group IDs remain untruncated. |
 
 ## 0.5.0: multi-service values layout
 
@@ -793,7 +793,16 @@ therefore requires both:
     addition to the Rook notification CRDs.
 
 The `notifications.events` map is also the preferred shape; the legacy
-`notifications.put.enabled` shape remains accepted and is merged with `events`.
+`notifications.put.enabled` shape remains accepted and is merged with `events`
+(per-event `events` fields take precedence while legacy `enabled`, filters, and
+other fields are retained).
+
+Long derived names are hash-truncated to stay within Kubernetes' 63-character
+limit and avoid collisions: `KafkaSource`, DLQ, and SASL type Secret names,
+notification resource and Secret names, default notification topic names, and
+the cert-manager Kafka TLS Issuer/Certificate/Secret names. Short names render
+unchanged. `KafkaSource` consumer group IDs are not truncated, so existing
+sources retain their offsets.
 
 Existing installations that manually configured notification KafkaSources
 (`kafka.sources.<key>`) and/or broker Triggers (`kafka.triggers.<key>`) for a
