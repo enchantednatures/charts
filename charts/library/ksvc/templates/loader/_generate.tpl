@@ -200,6 +200,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     "env" (list)
     "envFrom" (list)
     "objectBuckets" (dict)
+    "serviceAccountName" ""
     "securityContext" (dict
       "runAsNonRoot" true
       "runAsUser" 10001

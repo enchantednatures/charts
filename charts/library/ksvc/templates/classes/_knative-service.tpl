@@ -44,6 +44,9 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with $svc.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       containerConcurrency: {{ $svc.scaling.containerConcurrency }}
       timeoutSeconds: {{ $svc.scaling.timeoutSeconds }}
       containers:
