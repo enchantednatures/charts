@@ -71,7 +71,7 @@ The chart owns managed topic lifecycle; do not enable provider auto-create while
 | [Helm](https://helm.sh/) 3.17+ (3.x) or 4.x | Everything | CI runs a Helm 3.17 lane and a Helm 4.3.0 lane. |
 | Kubernetes >= 1.28 | Everything | `kubeVersion` in the library, app, and example charts. |
 | [Knative Serving](https://knative.dev/docs/serving/) | `services` (default `workload.type: Knative`) | Includes a networking layer (Kourier, Istio, Contour, …). Deployment-mode services do not need Knative. |
-| [Knative Eventing](https://knative.dev/docs/eventing/) | `pingsources`, `kafka.broker`, `kafka.triggers` | Provides the `PingSource`, `Broker`, and `Trigger` CRs and their controllers. |
+| [Knative Eventing](https://knative.dev/docs/eventing/) | `pingsources`, `kafka.broker`, `kafka.triggers`, bucket notifications | Provides the `PingSource`, `Broker`, and `Trigger` CRs and their controllers, plus the core controller required by notification `KafkaSource`s. |
 | [Knative Eventing Kafka](https://github.com/knative-extensions/eventing-kafka-broker) | `kafka.sources`, `kafka.broker`, bucket notifications | Provides the `KafkaSource` CR, the Kafka Broker implementation, and their controllers. |
 | A Kafka cluster: [Strimzi](https://strimzi.io/) **or** [Redpanda](https://docs.redpanda.com/current/deploy/redpanda/kubernetes/) operator | `kafka.sources`, `kafka.cluster` | The chart renders `KafkaSource` and, when `kafka.cluster.enabled: true`, a managed Strimzi (`Kafka`, `KafkaNodePool`, `KafkaTopic`, `KafkaUser`) or Redpanda (`Redpanda`, `Topic`, `User`) cluster plus a per-release `ConfigMap` for the Broker. The default `bootstrapServers` (`kafka.kafka.svc.cluster.local:9092`) matches a Strimzi `Kafka` named `kafka` in namespace `kafka`; with an external Redpanda cluster, point `bootstrapServers` at its seed service. Topics must exist unless managed topic creation is enabled. |
 | [CloudNativePG](https://cloudnative-pg.io/) operator | `postgres.enabled` | Provides `Cluster`, `Pooler`, `ScheduledBackup`. Also requires a `ClusterImageCatalog` named `postgresql` containing the requested major version (the chart default); apply one from the [CloudNativePG catalogs](https://github.com/cloudnative-pg/artifacts/tree/main/image-catalogs) or override `postgres.imageCatalog.name`. |
@@ -102,8 +102,8 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | Kubernetes | 1.28.0, 1.30.0, 1.32.0 (kubeconform); 1.32.0 Kind e2e | >= 1.28 | Every chart declares `kubeVersion: ">=1.28.0"`. Every `helm/kind-action` job pins `node_image: kindest/node:v1.32.0`; managed Strimzi needs >= 1.32. |
 | Helm | 3.17.0 and 4.3.0 | >= 3.17 (3.x) and 4.x | CI runs both lanes; 3.17.0 is the minimum. OCI installs require >= 3.8, but the chart is tested from 3.17. |
 | Knative Serving | v1.17.0 | `serving.knative.dev/v1` | Required for default `workload.type: Knative`; Deployment-mode services do not need it. |
-| Knative Eventing | v1.17.0 | `eventing.knative.dev/v1` | Required for `pingsources`, `kafka.broker`, and `kafka.triggers`. |
-| eventing-kafka | v1.17.0 | `sources.knative.dev/v1beta1` (KafkaSource) | Required for `kafka.sources` and the Kafka Broker implementation. |
+| Knative Eventing | v1.17.0 | `eventing.knative.dev/v1` | Required for `pingsources`, `kafka.broker`, `kafka.triggers`, and bucket notifications (Eventing core). |
+| eventing-kafka | v1.17.0 | `sources.knative.dev/v1beta1` (KafkaSource) | Required for `kafka.sources`, the Kafka Broker implementation, and notification `KafkaSource`s. |
 | CloudNativePG | release-1.25 | `postgresql.cnpg.io/v1` | Requires a `ClusterImageCatalog` named `postgresql` (chart default) or an override. |
 | Barman Cloud plugin | v0.15.1 | `barmancloud.cnpg.io/v1` | Only for `postgres.backup.enabled`; renders the `ObjectStore` CR. |
 | Dragonfly operator | v1.7.1 | `dragonflydb.io/v1alpha1` | Renders the `Dragonfly` CR. |
