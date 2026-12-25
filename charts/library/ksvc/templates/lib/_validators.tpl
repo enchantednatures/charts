@@ -31,8 +31,8 @@ Call this from the loader to catch misconfigurations early.
       {{- if gt (len $serviceAccountName) 253 -}}
         {{- fail (printf "services.%s.serviceAccountName must be at most 253 characters (got %d)" $key (len $serviceAccountName)) -}}
       {{- end -}}
-      {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$" $serviceAccountName) -}}
-        {{- fail (printf "services.%s.serviceAccountName must be a valid Kubernetes ServiceAccount name: a DNS-1123 subdomain of lowercase letters, digits, '-' or '.', with each dot-separated component 1-63 characters long and starting and ending with a letter or digit (max 253 chars total, no empty components) (got %q)" $key $serviceAccountName) -}}
+      {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $serviceAccountName) -}}
+        {{- fail (printf "services.%s.serviceAccountName must be a valid Kubernetes ServiceAccount name: a DNS-1123 subdomain of lowercase letters, digits, '-' or '.', with each dot-separated component starting and ending with a letter or digit (max 253 chars total, no empty components) (got %q)" $key $serviceAccountName) -}}
       {{- end -}}
     {{- end -}}
     {{/* scaling must be a map; a nil/non-map cannot render and must fail cleanly */}}
