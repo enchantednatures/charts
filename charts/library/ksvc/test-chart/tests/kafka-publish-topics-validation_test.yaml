@@ -151,14 +151,50 @@ tests:
       - failedTemplate:
           errorMessage: "kafka.topics.outgoing must be a map (got invalid-entry)"
 
-  - it: rejects a Strimzi publish topic whose sanitized name is invalid
+  - it: rejects a Strimzi publish topic with invalid Kafka topic characters
     set:
       kafka.cluster.enabled: true
       kafka.cluster.provider: strimzi
       kafka.topics.outgoing.topic: "Bad Topic"
     asserts:
       - failedTemplate:
-          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got Bad Topic)"
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got Bad Topic)"
+
+  - it: rejects a Strimzi publish topic with a space after 63 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bad"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bad)"
+
+  - it: rejects a Strimzi publish topic with a hash after 63 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#)"
+
+  - it: rejects a Strimzi publish topic named with a single dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: "."
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got .)"
+
+  - it: rejects a Strimzi publish topic named with two dots
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: ".."
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got ..)"
 
   - it: rejects a Strimzi publish topic with an empty component
     set:
@@ -265,6 +301,48 @@ tests:
       kafka.cluster.enabled: true
       kafka.cluster.provider: strimzi
       kafka.cluster.replicas: 3
+      kafka.topics.outgoing.replicationFactor: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor=1 is below the managed Strimzi cluster's min.insync.replicas=2 (after clamping to 1); increase replicationFactor to at least 2 or increase kafka.cluster.replicas"
+
+  - it: fails when Strimzi replicationFactor is below an explicit extraSpec min.insync.replicas
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.replicas: 3
+      kafka.cluster.strimzi.extraSpec:
+        kafka:
+          config:
+            min.insync.replicas: 3
+      kafka.topics.outgoing.replicationFactor: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor=2 is below the managed Strimzi cluster's min.insync.replicas=3 (after clamping to 2); increase replicationFactor to at least 3 or increase kafka.cluster.replicas"
+
+  - it: fails when Strimzi replicationFactor is below a string extraSpec min.insync.replicas
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.replicas: 3
+      kafka.cluster.strimzi.extraSpec:
+        kafka:
+          config:
+            min.insync.replicas: "3"
+      kafka.topics.outgoing.replicationFactor: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor=2 is below the managed Strimzi cluster's min.insync.replicas=3 (after clamping to 2); increase replicationFactor to at least 3 or increase kafka.cluster.replicas"
+
+  - it: falls back to the chart min.insync.replicas when extraSpec override is not a positive integer
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.replicas: 3
+      kafka.cluster.strimzi.extraSpec:
+        kafka:
+          config:
+            min.insync.replicas: "not-an-integer"
       kafka.topics.outgoing.replicationFactor: 1
     asserts:
       - failedTemplate:

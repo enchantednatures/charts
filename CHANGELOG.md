@@ -28,12 +28,14 @@ OCI artifact, so a patch or prerelease does not need its own entry here. The
   topic that is both a source and a publish target emits one ACL entry with the
   union of operations. Consumer-group ACLs are unchanged.
 - Validation rejects invalid `kafka.topics` map keys, raw topic names longer
-  than 249 characters, and provider-specific topic names, non-integer or
-  out-of-range partition/replication values, Strimzi replication factors below
-  the cluster's `min.insync.replicas`, duplicate publish topic declarations,
-  and metadata-name collisions with derived source or bucket-notification
-  topics. Provider auto-create overrides remain rejected while
-  `kafka.cluster.topics.create: true`.
+  than 249 characters, provider-specific topic names (including Strimzi names
+  with characters outside Kafka's allowed set or reserved `.`/`..` names),
+  non-integer or out-of-range partition/replication values, Strimzi
+  replication factors below the cluster's effective `min.insync.replicas`
+  (including an explicit `kafka.cluster.strimzi.extraSpec.kafka.config["min.insync.replicas"]`
+  override), duplicate publish topic declarations, and metadata-name collisions
+  with derived source or bucket-notification topics. Provider auto-create
+  overrides remain rejected while `kafka.cluster.topics.create: true`.
 - Added the `examples/kafka-publish-topics` example showing a service consuming
   `incoming-events` and publishing to a distinct `outgoing-events` topic.
 

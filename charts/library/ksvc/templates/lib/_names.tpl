@@ -302,3 +302,42 @@ Expects context: dict with "root" and optional "replicationFactor".
 {{- $rf := int (include "ksvc.kafkaTopicReplicationFactor" .) -}}
 {{- if gt $rf 1 -}}{{- sub $rf 1 -}}{{- else -}}1{{- end -}}
 {{- end }}
+
+{{/*
+ksvc.kafkaEffectiveMinInSyncReplicas — Effective Strimzi min.insync.replicas used
+for the publish-topic replicationFactor floor. An explicit positive integer in
+kafka.cluster.strimzi.extraSpec.kafka.config["min.insync.replicas"] wins because
+extraSpec is merged last into the Kafka spec; absent or invalid overrides fall
+back to ksvc.kafkaMinInSyncReplicas.
+*/}}
+{{- define "ksvc.kafkaEffectiveMinInSyncReplicas" -}}
+{{- $effective := int (include "ksvc.kafkaMinInSyncReplicas" .) -}}
+{{- $cluster := .Values.kafka.cluster | default dict -}}
+{{- $strimzi := $cluster.strimzi | default dict -}}
+{{- if kindIs "map" $strimzi -}}
+  {{- $extraSpec := $strimzi.extraSpec | default dict -}}
+  {{- if kindIs "map" $extraSpec -}}
+    {{- $extraKafka := $extraSpec.kafka | default dict -}}
+    {{- if kindIs "map" $extraKafka -}}
+      {{- $config := $extraKafka.config | default dict -}}
+      {{- if and (kindIs "map" $config) (hasKey $config "min.insync.replicas") -}}
+        {{- $raw := index $config "min.insync.replicas" -}}
+        {{- $rawText := "" -}}
+        {{- if kindIs "string" $raw -}}
+          {{- $rawText = trim $raw -}}
+        {{- else if kindIs "float64" $raw -}}
+          {{- if eq $raw (floor $raw) -}}
+            {{- $rawText = printf "%.0f" $raw -}}
+          {{- end -}}
+        {{- else if or (kindIs "int" $raw) (kindIs "int64" $raw) -}}
+          {{- $rawText = toString $raw -}}
+        {{- end -}}
+        {{- if and (regexMatch "^[0-9]+$" $rawText) (gt (int $rawText) 0) -}}
+          {{- $effective = int $rawText -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $effective -}}
+{{- end }}

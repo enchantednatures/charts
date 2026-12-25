@@ -416,6 +416,9 @@ Call this from the loader to catch misconfigurations early.
           {{- fail (printf "kafka.topics.%s.topic must be a DNS-1123 subdomain for Redpanda (got %v)" $key $topic) -}}
         {{- end -}}
       {{- else -}}
+        {{- if not (include "ksvc.validate.kafkaTopicName" $topic) -}}
+          {{- fail (printf "kafka.topics.%s.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got %v)" $key $topic) -}}
+        {{- end -}}
         {{- $sanitized = include "ksvc.kafkaTopicName" $topic -}}
         {{- if not (include "ksvc.validate.dns1123Subdomain" $sanitized) -}}
           {{- fail (printf "kafka.topics.%s.topic must sanitize to a DNS-1123 subdomain for Strimzi (got %v)" $key $topic) -}}
@@ -433,7 +436,7 @@ Call this from the loader to catch misconfigurations early.
       {{- end -}}
       {{- if eq $cluster.provider "strimzi" -}}
         {{- $effectiveReplicationFactor := int (include "ksvc.kafkaTopicReplicationFactorFor" (dict "root" $ "replicationFactor" $replicationFactor)) -}}
-        {{- $minInSyncReplicas := int (include "ksvc.kafkaMinInSyncReplicas" $) -}}
+        {{- $minInSyncReplicas := int (include "ksvc.kafkaEffectiveMinInSyncReplicas" $) -}}
         {{- if lt $effectiveReplicationFactor $minInSyncReplicas -}}
           {{- fail (printf "kafka.topics.%s.replicationFactor=%d is below the managed Strimzi cluster's min.insync.replicas=%d (after clamping to %d); increase replicationFactor to at least %d or increase kafka.cluster.replicas" $key $replicationFactor $minInSyncReplicas $effectiveReplicationFactor $minInSyncReplicas) -}}
         {{- end -}}
@@ -702,6 +705,16 @@ Returns empty otherwise.
   {{- end -}}
 {{- end -}}
 {{- if $valid -}}true{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.validate.kafkaTopicName — Return "true" when the value is a valid Kafka
+topic name: 1-249 ASCII letters/digits plus '.', '_', and '-', and not the
+reserved names '.' or '..'. Returns empty otherwise.
+*/}}
+{{- define "ksvc.validate.kafkaTopicName" -}}
+{{- $value := . -}}
+{{- if and (kindIs "string" $value) (gt (len $value) 0) (le (len $value) 249) (ne $value ".") (ne $value "..") (regexMatch "^[A-Za-z0-9._-]+$" $value) -}}true{{- end -}}
 {{- end }}
 
 {{/*

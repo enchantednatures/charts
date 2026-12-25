@@ -345,3 +345,36 @@ tests:
       - equal:
           path: spec.topicName
           value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+
+  - it: accepts underscores and dots in a Strimzi publish topic
+    set:
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: orders_v1.events-2026
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: metadata.name
+          value: orders-v1.events-2026
+      - equal:
+          path: spec.topicName
+          value: orders_v1.events-2026
+
+  - it: accepts replicationFactor 3 with an explicit extraSpec min.insync.replicas of 3
+    set:
+      kafka.cluster.replicas: 3
+      kafka.cluster.strimzi.extraSpec:
+        kafka:
+          config:
+            min.insync.replicas: 3
+      kafka.sources: {}
+      kafka.topics.outgoing.topic: outgoing-events
+      kafka.topics.outgoing.replicationFactor: 3
+    documentSelector:
+      path: kind
+      value: KafkaTopic
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
