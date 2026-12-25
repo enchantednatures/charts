@@ -161,10 +161,11 @@ The table below is generated from [`values.yaml`](values.yaml) by
 [helm-docs](https://github.com/norwoodj/helm-docs) — do not edit it by hand,
 run `make docs` instead.
 
-`services`, `kafka.sources`, `pingsources`, and `objectBuckets` are keyed maps:
+`services`, `kafka.sources`, `kafka.topics`, `pingsources`, and
+`objectBuckets` are keyed maps:
 use any consumer-chosen key. The generated table uses the default example key
-(`api`) for `services`. Because `kafka.sources`, `pingsources`, and
-`objectBuckets` ship empty, their per-entry schemas are documented in the
+(`api`) for `services`. Because `kafka.sources`, `kafka.topics`, `pingsources`,
+and `objectBuckets` ship empty, their per-entry schemas are documented in the
 sections following the table.
 
 {{ template "chart.valuesSection" . }}
