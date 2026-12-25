@@ -100,6 +100,24 @@ objectBuckets:
           keyFilters:
             - name: prefix
               value: uploads/
+        dlq:
+          enabled: true
+          image:
+            repository: "gcr.io/knative-releases/knative.dev/eventing/cmd/event_display"
+            tag: "v1.23.0"
+          # Knative >= 1.23 rejects the chart's POD_NAME/POD_NAMESPACE fieldRef
+          # env, so the generated project opts out with an empty list.
+          env: []
+          scaling:
+            minScale: 0
+            maxScale: 2
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "32Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
 
 kafka:
   cluster:
