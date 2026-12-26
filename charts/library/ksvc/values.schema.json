@@ -1094,8 +1094,16 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "RollingUpdate",
+                "Recreate"
+              ],
+              "description": "Deployment strategy type. Recreate terminates all old pods before starting new ones and does not accept non-default maxUnavailable/maxSurge values."
+            },
             "maxUnavailable": {
-              "description": "Maximum unavailable pods during a rolling update (integer or percentage string). Intentionally NOT compared against replicas: values greater than replicas are legal and only the minAvailable/maxUnavailable mutual exclusion is validated.",
+              "description": "Maximum unavailable pods during a rolling update (integer or percentage string). Applies only to type: RollingUpdate. Intentionally NOT compared against replicas: values greater than replicas are legal and only the minAvailable/maxUnavailable mutual exclusion is validated.",
               "oneOf": [
                 {
                   "type": "integer",
@@ -1107,6 +1115,7 @@
               ]
             },
             "maxSurge": {
+              "description": "Maximum surge pods during a rolling update (integer or percentage string). Applies only to type: RollingUpdate.",
               "oneOf": [
                 {
                   "type": "integer",
