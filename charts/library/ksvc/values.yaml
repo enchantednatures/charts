@@ -135,6 +135,12 @@ services:
       # -- Flux image policy annotation.
       fluxImagePolicy: ""
 
+    # -- Name of an existing Kubernetes ServiceAccount used by the workload pods
+    # (Knative Service or Deployment). Empty uses the namespace default
+    # ServiceAccount. The chart only references an existing ServiceAccount; it
+    # does not create ServiceAccounts or RBAC.
+    serviceAccountName: ""
+
     # Workload for this service. `Knative` (the default) renders a Knative
     # Service; `Deployment` renders a standard apps/v1 Deployment plus a core/v1
     # Service (and an optional PodDisruptionBudget) for long-running services

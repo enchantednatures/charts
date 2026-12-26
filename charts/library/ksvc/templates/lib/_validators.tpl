@@ -23,6 +23,18 @@ Call this from the loader to catch misconfigurations early.
     {{- if not $svc.image.repository -}}
       {{- fail (printf "services.%s.image.repository is required" $key) -}}
     {{- end -}}
+    {{- if not (kindIs "string" $svc.serviceAccountName) -}}
+      {{- fail (printf "services.%s.serviceAccountName must be a string (got %v)" $key $svc.serviceAccountName) -}}
+    {{- end -}}
+    {{- if $svc.serviceAccountName -}}
+      {{- $serviceAccountName := toString $svc.serviceAccountName -}}
+      {{- if gt (len $serviceAccountName) 253 -}}
+        {{- fail (printf "services.%s.serviceAccountName must be at most 253 characters (got %d)" $key (len $serviceAccountName)) -}}
+      {{- end -}}
+      {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $serviceAccountName) -}}
+        {{- fail (printf "services.%s.serviceAccountName must be a valid Kubernetes ServiceAccount name: a DNS-1123 subdomain of lowercase letters, digits, '-' or '.', with each dot-separated component starting and ending with a letter or digit (max 253 chars total, no empty components) (got %q)" $key $serviceAccountName) -}}
+      {{- end -}}
+    {{- end -}}
     {{/* scaling must be a map; a nil/non-map cannot render and must fail cleanly */}}
     {{- if not (kindIs "map" $svc.scaling) -}}
       {{- fail (printf "services.%s.scaling must be a map (got %v)" $key $svc.scaling) -}}

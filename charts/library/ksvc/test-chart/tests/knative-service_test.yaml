@@ -318,3 +318,62 @@ tests:
       - equal:
           path: spec.template.metadata.annotations["autoscaling.knative.dev/class"]
           value: kpa.autoscaling.knative.dev
+
+  # ---------- serviceAccountName ----------
+  - it: should not render serviceAccountName when unset
+    documentIndex: 0
+    asserts:
+      - notExists:
+          path: spec.template.spec.serviceAccountName
+
+  - it: should render serviceAccountName when set
+    set:
+      services.api.serviceAccountName: my-service-account
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: my-service-account
+
+  - it: should accept a dotted serviceAccountName
+    set:
+      services.api.serviceAccountName: team.my-service-account
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: team.my-service-account
+
+  - it: should accept a dotted serviceAccountName with 63-character components
+    set:
+      services.api.serviceAccountName: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+  - it: should accept a single-character serviceAccountName component
+    set:
+      services.api.serviceAccountName: a.b
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: a.b
+
+  - it: should accept a 64-character single-label serviceAccountName
+    set:
+      services.api.serviceAccountName: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: should fail on an invalid serviceAccountName
+    set:
+      services.api.serviceAccountName: Bad_Name
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.serviceAccountName must be a valid Kubernetes ServiceAccount name: a DNS-1123 subdomain of lowercase letters, digits, '-' or '.', with each dot-separated component starting and ending with a letter or digit (max 253 chars total, no empty components) (got \"Bad_Name\")"

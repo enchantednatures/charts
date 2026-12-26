@@ -230,6 +230,23 @@ services:
 
 Every service entry with `workload.type: Deployment` renders a Deployment and a core Service, plus a `policy/v1` PodDisruptionBudget when `services.<key>.podDisruptionBudget.enabled` is `true`. All keys are listed in the generated values table above. Knative remains the default; existing entries render exactly as before.
 
+### Service account
+
+Set `services.<key>.serviceAccountName` to run the pods under an existing Kubernetes ServiceAccount. The same value works for Knative Services and Deployment workloads and renders `spec.template.spec.serviceAccountName` only when non-empty. Leaving it empty uses the namespace's default ServiceAccount and keeps the rendered output unchanged.
+
+```yaml
+services:
+  gateway:
+    image:
+      repository: ghcr.io/my-org/websocket-gateway
+      tag: v1.0.0
+    serviceAccountName: websocket-gateway
+    workload:
+      type: Deployment
+```
+
+The chart only references an existing ServiceAccount; it does not create ServiceAccounts or RBAC (Roles, RoleBindings, ClusterRoles, or service-account tokens). Create the ServiceAccount and any permissions separately, for example in GitOps alongside the release. A non-empty value must be a valid Kubernetes ServiceAccount name (a DNS-1123 subdomain of at most 253 characters, using lowercase letters, digits, hyphens, and dots, with each dot-separated component starting and ending with a letter or digit and no empty components); invalid names fail rendering.
+
 ### Metadata mapping
 
 *   `services.<key>.annotations` and `services.<key>.labels` apply to the Deployment's metadata (mirroring the Knative Service mapping). Since the Deployment and the core Service both carry the shared service label set, `services.<key>.labels` also lands on the Service.

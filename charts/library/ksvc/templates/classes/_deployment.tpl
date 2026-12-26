@@ -47,6 +47,9 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with $svc.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       terminationGracePeriodSeconds: {{ $svc.workload.terminationGracePeriodSeconds }}
       containers:
         - name: service
