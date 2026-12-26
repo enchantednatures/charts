@@ -16,9 +16,9 @@ all supporting infrastructure. A ready-to-use application wrapper
 |------|-------------|
 | `charts/library/ksvc/` | The `ksvc` **library chart** — the templates and values that do all the work. See its [README](charts/library/ksvc/README.md) for the full values reference. |
 | `charts/app/ksvc/` | `ksvc-app`, a thin **application chart** wrapper that depends on `ksvc` and is a starting point for consumers. See its [README](charts/app/ksvc/README.md). |
-| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.0.0, with before/after values for every breaking change; the 2.1.0 `serviceAccountName` addition is additive. |
-| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the `2.1.0` and `1.0.0` sections cover the current additive release and the API freeze, and `2.0.0` records the managed-Kafka breaking change. |
-| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`. |
+| [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.0.0, with before/after values for every breaking change; the 2.1.0+ additions are additive. |
+| [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the newest sections summarize the 2.x releases, and `2.0.0`/`1.0.0` record the managed-Kafka breaking change and the API freeze. |
+| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-publish-topics`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`. |
 | `test/` | Shared test fixtures (currently the Kyverno guardrail fixtures under `test/kyverno/`). |
 | `flux/` | Self-referential Flux GitOps bootstrap that syncs this repo into a cluster — see [flux/README.md](flux/README.md). |
 | `hack/` | Repo automation scripts: the PR version gate, local app-chart resolution, release gating and reconciliation, lock consistency, and schema, Kubernetes-version, requirements-docs, and Markdown-link checks. |

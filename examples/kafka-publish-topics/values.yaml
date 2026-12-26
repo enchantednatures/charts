@@ -1,0 +1,59 @@
+services:
+  processor:
+    image:
+      repository: ghcr.io/example-org/event-processor
+      tag: "v1.0.0"
+    scaling:
+      minScale: 0
+      maxScale: 10
+      target: 10
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "64Mi"
+      limits:
+        cpu: "500m"
+        memory: "256Mi"
+    env:
+      - name: KAFKA_INCOMING_TOPIC
+        value: "incoming-events"
+      - name: KAFKA_OUTGOING_TOPIC
+        value: "outgoing-events"
+
+kafka:
+  cluster:
+    enabled: true
+    provider: strimzi
+    replicas: 3
+    storage:
+      size: "20Gi"
+      storageClassName: standard
+    tls:
+      enabled: true
+    auth:
+      type: scram
+    topics:
+      create: true
+      partitions: 3
+
+  sources:
+    # The service consumes this topic. The chart-managed user receives Read
+    # and Describe for it (or the union with Write if also published).
+    incoming:
+      topic: "incoming-events"
+      sink: processor
+      net:
+        tls:
+          enabled: true
+        sasl:
+          enabled: true
+      dlq:
+        enabled: false
+
+  # A distinct publish topic. The chart renders a KafkaTopic and grants the
+  # managed user Write and Describe on outgoing-events.
+  topics:
+    outgoing:
+      topic: "outgoing-events"
+      partitions: 6
+      replicationFactor: 2

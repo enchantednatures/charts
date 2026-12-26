@@ -1,0 +1,367 @@
+suite: kafka publish topics validation tests
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: fails when kafka.topics is non-empty and the managed cluster is disabled
+    set:
+      kafka.cluster.enabled: false
+      kafka.topics.outgoing: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics requires kafka.cluster.enabled=true"
+
+  - it: fails on a kafka.topics map key that is not a DNS-1123 label
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.Bad_Key: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.Bad_Key must be a DNS-1123 label"
+
+  - it: fails when partitions is zero
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.partitions: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.partitions must be >= 1 (got 0)"
+
+  - it: fails when partitions is fractional
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.partitions: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.partitions must be an integer (got 1.5)"
+
+  - it: fails when replicationFactor is zero
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.replicationFactor: 0
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor must be >= 1 and <= 16 (got 0)"
+
+  - it: fails when replicationFactor is fractional
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.replicationFactor: 1.5
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor must be an integer (got 1.5)"
+
+  - it: fails when replicationFactor is above the supported maximum
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.replicationFactor: 17
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor must be >= 1 and <= 16 (got 17)"
+
+  - it: rejects an invalid Redpanda publish topic name
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: Bad_Topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got Bad_Topic)"
+
+  - it: rejects a Redpanda publish topic with an empty component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: bad..topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got bad..topic)"
+
+  - it: rejects a Redpanda publish topic with a leading dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: .bad-topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got .bad-topic)"
+
+  - it: rejects a Redpanda publish topic with a trailing dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: bad-topic.
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got bad-topic.)"
+
+  - it: rejects a Redpanda publish topic with a leading hyphen in a component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: foo.-bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got foo.-bar)"
+
+  - it: rejects a Redpanda publish topic with a trailing hyphen in a component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: foo-.bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got foo-.bar)"
+
+  - it: rejects a Redpanda publish topic with a label longer than 63 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a DNS-1123 subdomain for Redpanda (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
+
+  - it: rejects a Redpanda publish topic longer than 249 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic is 254 characters; Kafka topic names must be <= 249 characters"
+
+  - it: rejects a non-string kafka.topics topic value
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing.topic: 42
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a string (got 42)"
+
+  - it: rejects a non-map kafka.topics entry
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.outgoing: invalid-entry
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing must be a map (got invalid-entry)"
+
+  - it: rejects a Strimzi publish topic with invalid Kafka topic characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: "Bad Topic"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got Bad Topic)"
+
+  - it: rejects a Strimzi publish topic with a space after 63 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bad"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bad)"
+
+  - it: rejects a Strimzi publish topic with a hash after 63 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#)"
+
+  - it: rejects a Strimzi publish topic named with a single dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: "."
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got .)"
+
+  - it: rejects a Strimzi publish topic named with two dots
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: ".."
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must be a valid Kafka topic name for Strimzi (allowed: ASCII letters, digits, '.', '_', '-'; cannot be '.' or '..') (got ..)"
+
+  - it: rejects a Strimzi publish topic with an empty component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: bad..topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got bad..topic)"
+
+  - it: rejects a Strimzi publish topic with a leading dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: .bad-topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got .bad-topic)"
+
+  - it: rejects a Strimzi publish topic with a trailing dot
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: bad-topic.
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got bad-topic.)"
+
+  - it: rejects a Strimzi publish topic with a leading hyphen in a component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: foo.-bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got foo.-bar)"
+
+  - it: rejects a Strimzi publish topic with a trailing hyphen in a component
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: foo-.bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic must sanitize to a DNS-1123 subdomain for Strimzi (got foo-.bar)"
+
+  - it: rejects two kafka.topics entries resolving to the same topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.topics.a.topic: shared-events
+      kafka.topics.b.topic: shared-events
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.b resolves to Kafka topic shared-events, which is already declared by kafka.topics.a"
+
+  - it: rejects a Strimzi publish topic collision with a source topic sanitized name
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.sources.events.topic: My_Topic
+      kafka.sources.events.sink: api
+      kafka.topics.outgoing.topic: my-topic
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic sanitizes to 'my-topic', which collides with kafka.sources.events.topic 'My_Topic'"
+
+  - it: rejects a Strimzi publish topic collision with an enabled notification topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.auth.type: none
+      kafka.sources: {}
+      objectBuckets.uploads.storageClassName: ceph-bucket
+      objectBuckets.uploads.objectStore.name: ceph-objectstore
+      objectBuckets.uploads.objectStore.namespace: rook-ceph
+      objectBuckets.uploads.notifications.put.enabled: true
+      kafka.topics.outgoing.topic: Test-release-uploads-put
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic sanitizes to 'test-release-uploads-put', which collides with objectBuckets.uploads.notifications.put.topicName 'test-release-uploads-put'"
+
+  - it: rejects two Strimzi publish entries whose names sanitize to the same topic
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.a.topic: foo_bar
+      kafka.topics.b.topic: foo-bar
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.b.topic sanitizes to 'foo-bar', which collides with kafka.topics.a topic 'foo_bar'"
+
+  - it: rejects a Redpanda publish topic collision declared by two entries
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.a.topic: shared-events
+      kafka.topics.b.topic: shared-events
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.b resolves to Kafka topic shared-events, which is already declared by kafka.topics.a"
+
+  - it: fails when Strimzi replicationFactor is below the cluster min.insync.replicas
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.replicas: 3
+      kafka.topics.outgoing.replicationFactor: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor=1 is below the managed Strimzi cluster's min.insync.replicas=2 (after clamping to 1); increase replicationFactor to at least 2 or increase kafka.cluster.replicas"
+
+  - it: fails when Strimzi replicationFactor is below an explicit extraSpec min.insync.replicas
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.replicas: 3
+      kafka.cluster.strimzi.extraSpec:
+        kafka:
+          config:
+            min.insync.replicas: 3
+      kafka.topics.outgoing.replicationFactor: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor=2 is below the managed Strimzi cluster's min.insync.replicas=3 (after clamping to 2); increase replicationFactor to at least 3 or increase kafka.cluster.replicas"
+
+  - it: fails when Strimzi replicationFactor is below a string extraSpec min.insync.replicas
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.replicas: 3
+      kafka.cluster.strimzi.extraSpec:
+        kafka:
+          config:
+            min.insync.replicas: "3"
+      kafka.topics.outgoing.replicationFactor: 2
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor=2 is below the managed Strimzi cluster's min.insync.replicas=3 (after clamping to 2); increase replicationFactor to at least 3 or increase kafka.cluster.replicas"
+
+  - it: falls back to the chart min.insync.replicas when extraSpec override is not a positive integer
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.cluster.replicas: 3
+      kafka.cluster.strimzi.extraSpec:
+        kafka:
+          config:
+            min.insync.replicas: "not-an-integer"
+      kafka.topics.outgoing.replicationFactor: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.replicationFactor=1 is below the managed Strimzi cluster's min.insync.replicas=2 (after clamping to 1); increase replicationFactor to at least 2 or increase kafka.cluster.replicas"
+
+  - it: rejects a Strimzi publish topic longer than 249 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: strimzi
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic is 250 characters; Kafka topic names must be <= 249 characters"
+
+  - it: rejects a Redpanda publish topic longer than 249 characters
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.provider: redpanda
+      kafka.topics.outgoing.topic: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.topics.outgoing.topic is 250 characters; Kafka topic names must be <= 249 characters"

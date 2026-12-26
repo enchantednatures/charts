@@ -79,6 +79,14 @@ because validators require a DNS-1123 subdomain for Redpanda topics.
 {{- define "ksvc.class.kafkaRedpandaTopic" -}}
 {{- $root := .root -}}
 {{- $cluster := $root.Values.kafka.cluster -}}
+{{- $partitions := $cluster.topics.partitions -}}
+{{- if and (hasKey . "partitions") (not (kindIs "invalid" .partitions)) -}}
+{{- $partitions = .partitions -}}
+{{- end -}}
+{{- $replicationFactor := include "ksvc.kafkaTopicReplicationFactor" $root -}}
+{{- if and (hasKey . "replicationFactor") (not (kindIs "invalid" .replicationFactor)) -}}
+{{- $replicationFactor = .replicationFactor -}}
+{{- end -}}
 apiVersion: cluster.redpanda.com/v1alpha2
 kind: Topic
 metadata:
@@ -90,31 +98,63 @@ spec:
   cluster:
     clusterRef:
       name: {{ include "ksvc.kafkaClusterName" $root }}
-  partitions: {{ int $cluster.topics.partitions }}
-  replicationFactor: {{ int (include "ksvc.kafkaTopicReplicationFactor" $root) }}
+  partitions: {{ int $partitions }}
+  replicationFactor: {{ int $replicationFactor }}
 {{- end }}
 
 {{/*
 ksvc.class.kafkaRedpandaUser — Render the managed SCRAM user and its ACLs.
 
 Context: root. The operator creates/adopts the password Secret, so the chart
-never renders it. One topic ACL is emitted per distinct source topic and one
-group ACL per distinct effective consumer group.
+never renders it. One topic ACL is emitted per distinct topic (deduplicating
+source, bucket-notification, and publish topics) and one group ACL per distinct
+effective consumer group.
 */}}
 {{- define "ksvc.class.kafkaRedpandaUser" -}}
 {{- $topics := dict -}}
 {{- $groups := dict -}}
 {{- range $key, $source := .Values.kafka.sources -}}
-{{- $_ := set $topics $source.topic true -}}
+{{- $ops := index $topics $source.topic | default dict -}}
+{{- $_ := set $ops "Read" true -}}
+{{- $_ := set $ops "Describe" true -}}
+{{- $_ := set $ops "Write" true -}}
+{{- $_ := set $topics $source.topic $ops -}}
 {{- $group := default (include "ksvc.kafkaConsumerGroup" (dict "root" $ "key" $key)) $source.consumerGroup -}}
 {{- $_ := set $groups $group true -}}
 {{- end -}}
+{{- $notificationTopics := dict -}}
+{{- include "ksvc.collectObjectBucketNotificationTopics" (dict "root" . "topics" $notificationTopics) -}}
+{{- range $topic, $_ := $notificationTopics -}}
+{{- $ops := index $topics $topic | default dict -}}
+{{- $_ := set $ops "Write" true -}}
+{{- $_ := set $ops "Describe" true -}}
+{{- $_ := set $topics $topic $ops -}}
+{{- end -}}
+{{- range $key, $entry := (.Values.kafka.topics | default dict) -}}
+{{- if and (kindIs "map" $entry) $entry.topic -}}
+{{- $ops := index $topics $entry.topic | default dict -}}
+{{- $_ := set $ops "Write" true -}}
+{{- $_ := set $ops "Describe" true -}}
+{{- $_ := set $topics $entry.topic $ops -}}
+{{- end -}}
+{{- end -}}
 {{- $acls := list -}}
-{{- range $topic, $_ := $topics -}}
+{{- range $topic, $ops := $topics -}}
+{{- $operations := list -}}
+{{- if hasKey $ops "Read" -}}
+{{- $operations = list "Read" "Describe" "Write" -}}
+{{- else -}}
+{{- if hasKey $ops "Write" -}}
+{{- $operations = append $operations "Write" -}}
+{{- end -}}
+{{- if hasKey $ops "Describe" -}}
+{{- $operations = append $operations "Describe" -}}
+{{- end -}}
+{{- end -}}
 {{- $acls = append $acls (dict
       "type" "allow"
       "resource" (dict "type" "topic" "name" $topic "patternType" "literal")
-      "operations" (list "Read" "Describe" "Write")
+      "operations" $operations
       "host" "*") -}}
 {{- end -}}
 {{- range $group, $_ := $groups -}}
