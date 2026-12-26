@@ -7,7 +7,7 @@ description: >-
   DragonflyDB cache clusters, optional Apache Gravitino/Iceberg REST lakehouse
   catalogs, and Flagger canary releases.
 type: library
-version: 2.6.0
+version: 2.7.0
 appVersion: "1.0.0"
 kubeVersion: ">=1.28.0"
 icon: https://raw.githubusercontent.com/enchantednatures/charts/main/docs/icon.svg
@@ -30,6 +30,22 @@ annotations:
   artifacthub.io/category: integration-delivery
   artifacthub.io/license: MIT
   artifacthub.io/changes: |
+    - kind: added
+      description: cert-manager-backed TLS for chart-managed Kafka clusters (Strimzi and Redpanda), including a generated CA chain
+    - kind: added
+      description: kafka.sources.<key>.partitions overrides managed topic partitions and shared topics preserve explicit values
+    - kind: fixed
+      description: Strimzi clientAuth mTLS configures clientsCa from the chart-managed cert-manager CA
+    - kind: added
+      description: Per-event bucket-notification queues with independent partitions, prefix/suffix filters, topic name templates, and sink services
+    - kind: added
+      description: Authenticated Kafka bucket notifications for managed Strimzi and Redpanda, including SCRAM credential wiring, Write/Describe topic ACLs, and optional TLS (Experimental)
+    - kind: added
+      description: Bucket notifications render one KafkaSource per enabled event and support TLS to the managed Kafka cluster
+    - kind: changed
+      description: '**Breaking:** bucket notifications require sink and the Knative Eventing KafkaSource CRD/controller; remove manual notification KafkaSources/Triggers to avoid duplicate delivery'
+    - kind: added
+      description: Ceph RGW bucket notifications to the chart-managed Kafka cluster, opt-in per S3 event (Experimental)
     - kind: added
       description: kafka.sources.<key>.annotations for per-source KafkaSource metadata, merged over global.annotations
     - kind: added

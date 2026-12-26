@@ -27,7 +27,15 @@ chart-level `kafka.cluster.redpanda.extraClusterSpec` is merged into
 
 {{- $listenersCfg := $cluster.listeners | default dict -}}
 {{- $tlsPort := int ($listenersCfg.tlsPort | default 9093) -}}
-{{- $kafkaListener := dict "port" $tlsPort "tls" (dict "enabled" $cluster.tls.enabled) -}}
+{{- $listenerTLS := dict "enabled" $cluster.tls.enabled -}}
+{{- $cm := $cluster.tls.certManager | default dict -}}
+{{- if $cluster.tls.enabled -}}
+{{- $_ := set $listenerTLS "cert" "default" -}}
+{{- if $cm.clientAuth -}}
+{{- $_ := set $listenerTLS "requireClientAuth" true -}}
+{{- end -}}
+{{- end -}}
+{{- $kafkaListener := dict "port" $tlsPort "tls" $listenerTLS -}}
 {{- if eq $cluster.auth.type "scram" -}}
 {{- $_ := set $kafkaListener "authenticationMethod" "sasl" -}}
 {{- end -}}
@@ -41,7 +49,16 @@ chart-level `kafka.cluster.redpanda.extraClusterSpec` is merged into
         "min" (toString $cluster.resources.requests.memory)
         "max" (toString $cluster.resources.limits.memory)))) -}}
 {{- $_ := set $clusterSpec "listeners" (dict "kafka" $kafkaListener) -}}
-{{- $_ := set $clusterSpec "tls" (dict "enabled" $cluster.tls.enabled) -}}
+{{- $tlsSpec := dict "enabled" $cluster.tls.enabled -}}
+{{- if and $cluster.tls.enabled $cm.enabled -}}
+{{- $certSpec := dict
+      "issuerRef" (dict "name" (include "ksvc.kafkaCAIssuerName" .) "kind" "Issuer")
+      "applyInternalDNSNames" true
+      "caEnabled" true
+-}}
+{{- $_ := set $tlsSpec "certs" (dict "default" $certSpec) -}}
+{{- end -}}
+{{- $_ := set $clusterSpec "tls" $tlsSpec -}}
 {{- if eq $cluster.auth.type "scram" -}}
 {{- $sasl := dict "enabled" true -}}
 {{- if $cluster.redpanda.sasl.secretRef -}}
@@ -113,6 +130,8 @@ effective consumer group.
 {{- define "ksvc.class.kafkaRedpandaUser" -}}
 {{- $topics := dict -}}
 {{- $groups := dict -}}
+{{- $notificationTopics := dict -}}
+{{- include "ksvc.collectObjectBucketNotificationTopics" (dict "root" . "topics" $notificationTopics) -}}
 {{- range $key, $source := .Values.kafka.sources -}}
 {{- $ops := index $topics $source.topic | default dict -}}
 {{- $_ := set $ops "Read" true -}}

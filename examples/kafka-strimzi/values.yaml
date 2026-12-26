@@ -18,6 +18,11 @@ kafka:
       storageClassName: standard
     tls:
       enabled: true
+      # Use Strimzi's native CA so this example and its live e2e do not
+      # require cert-manager. Set certManager.enabled=true to use the
+      # chart-managed cert-manager chain instead.
+      certManager:
+        enabled: false
     auth:
       type: scram
     topics:

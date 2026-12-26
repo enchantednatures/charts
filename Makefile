@@ -12,6 +12,7 @@
 #   make install-dragonfly         DragonflyDB CRDs only
 #   make install-object-bucket     ObjectBucketClaim + ObjectBucket CRDs only
 #   make install-rook-crds         Rook Ceph CRDs (for bucket notifications)
+#   make install-cert-manager-crds cert-manager CRDs (Issuer/Certificate for TLS examples)
 #   make install-monitoring        Prometheus Operator CRDs only
 #   make install-kyverno           Kyverno (CRDs + controllers) via Helm
 #   make create-kind-cluster       Create a Kind cluster + install all CRDs
@@ -41,6 +42,7 @@ KYVERNO_CHART_VERSION ?= 3.9.1
 STRIMZI_VERSION       ?= 1.3.0
 REDPANDA_OPERATOR_VERSION ?= 26.2.5
 ROOK_VERSION          ?= v1.21.1
+CERT_MANAGER_VERSION  ?= v1.18.2
 HELM_VERSION          ?= v3.17.0
 HELM_DOCS_VERSION     ?= v1.14.2
 HELM_DOCS_IMAGE       ?= jnorwood/helm-docs:$(HELM_DOCS_VERSION)@sha256:7e562b49ab6b1dbc50c3da8f2dd6ffa8a5c6bba327b1c6335cc15ce29267979c
@@ -89,6 +91,8 @@ OBJECT_BUCKET_CRDS := \
 # which the chart uses for bucket notifications. The bundle also installs the
 # other Ceph CRDs; that is harmless in the Kind test cluster.
 ROOK_CRDS := https://raw.githubusercontent.com/rook/rook/$(ROOK_VERSION)/deploy/examples/crds.yaml
+
+CERT_MANAGER_CRDS := https://github.com/cert-manager/cert-manager/releases/download/$(CERT_MANAGER_VERSION)/cert-manager.crds.yaml
 
 # ---------------------------------------------------------------------------
 # Helper: kubectl apply with retries
@@ -214,6 +218,11 @@ install-rook-crds: ## Install Rook Ceph CRDs (CephBucketTopic/CephBucketNotifica
 	$(call apply-with-retry,$(ROOK_CRDS))
 	$(call wait-established,cephbuckettopics.ceph.rook.io cephbucketnotifications.ceph.rook.io)
 
+.PHONY: install-cert-manager-crds
+install-cert-manager-crds: ## Install cert-manager CRDs (Issuer/Certificate for TLS examples)
+	$(call apply-with-retry,$(CERT_MANAGER_CRDS))
+	$(call wait-established,issuers.cert-manager.io certificates.cert-manager.io)
+
 .PHONY: install-kyverno
 install-kyverno: ## Install Kyverno (CRDs + admission/background/cleanup/reports controllers)
 	helm repo add --force-update kyverno https://kyverno.github.io/kyverno/
@@ -227,7 +236,7 @@ install-kyverno: ## Install Kyverno (CRDs + admission/background/cleanup/reports
 	$(call wait-kyverno-webhook)
 
 .PHONY: install-all-crds
-install-all-crds: install-knative install-cnpg install-monitoring install-flagger install-kafka install-strimzi-crds install-redpanda-crds install-eventing install-dragonfly install-object-bucket install-rook-crds ## Install all CRDs
+install-all-crds: install-knative install-cnpg install-monitoring install-flagger install-kafka install-strimzi-crds install-redpanda-crds install-eventing install-dragonfly install-object-bucket install-rook-crds install-cert-manager-crds ## Install all CRDs
 
 # ---------------------------------------------------------------------------
 # Kind cluster management

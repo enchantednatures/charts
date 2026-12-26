@@ -18,3 +18,68 @@ tests:
       - matchRegex:
           path: "spec.bootstrapServers[0]"
           pattern: "^a{47}-kafka-bootstrap\\.test-ns\\.svc\\.cluster\\.local:9092$"
+
+  - it: should keep the untruncated consumer group id for a long-named source
+    documentSelector:
+      path: kind
+      value: KafkaSource
+    asserts:
+      - equal:
+          path: spec.consumerGroup
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-events-consumers
+
+  - it: should keep legacy truncated KafkaSource and SASL Secret names without hashing for a long fullname
+    set:
+      global.fullnameOverride: ccccccccccccccccccccccccccccccccccccccccccccc
+      kafka.cluster.auth.type: scram
+      kafka.sources.events.net.sasl.enabled: true
+      kafka.sources.events.dlq.enabled: false
+    asserts:
+      - equal:
+          path: kind
+          value: KafkaSource
+        documentSelector:
+          path: metadata.name
+          value: ccccccccccccccccccccccccccccccccccccccccccccc-events-kafka-sour
+      - equal:
+          path: spec.net.sasl.type.secretKeyRef.name
+          value: ccccccccccccccccccccccccccccccccccccccccccccc-events-kafka-sasl
+        documentSelector:
+          path: metadata.name
+          value: ccccccccccccccccccccccccccccccccccccccccccccc-events-kafka-sour
+      - equal:
+          path: kind
+          value: Secret
+        documentSelector:
+          path: metadata.name
+          value: ccccccccccccccccccccccccccccccccccccccccccccc-events-kafka-sasl
+      - equal:
+          path: stringData.saslType
+          value: SCRAM-SHA-512
+        documentSelector:
+          path: metadata.name
+          value: ccccccccccccccccccccccccccccccccccccccccccccc-events-kafka-sasl
+
+  - it: should keep the legacy truncated DLQ name without hashing for a long fullname
+    set:
+      global.fullnameOverride: ccccccccccccccccccccccccccccccccccccccccccccccccccccc
+      kafka.sources.events.dlq.enabled: true
+    asserts:
+      - equal:
+          path: kind
+          value: KafkaSource
+        documentSelector:
+          path: metadata.name
+          value: ccccccccccccccccccccccccccccccccccccccccccccccccccccc-events-ka
+      - equal:
+          path: spec.delivery.deadLetterSink.ref.name
+          value: ccccccccccccccccccccccccccccccccccccccccccccccccccccc-events-dl
+        documentSelector:
+          path: metadata.name
+          value: ccccccccccccccccccccccccccccccccccccccccccccccccccccc-events-ka
+      - equal:
+          path: kind
+          value: Service
+        documentSelector:
+          path: metadata.name
+          value: ccccccccccccccccccccccccccccccccccccccccccccccccccccc-events-dl

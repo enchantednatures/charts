@@ -16,6 +16,7 @@
 {{- $nodePoolExtra := $cluster.strimzi.nodePoolExtraSpec | default dict -}}
 {{- $nodePoolSpec = mustMergeOverwrite (deepCopy $nodePoolSpec) $nodePoolExtra -}}
 {{- $authType := $cluster.auth.type | default "none" -}}
+{{- $cm := $cluster.tls.certManager | default dict -}}
 {{- $listenersCfg := $cluster.listeners | default dict -}}
 {{- $plainPort := int ($listenersCfg.plainPort | default 9092) -}}
 {{- $tlsPort := int ($listenersCfg.tlsPort | default 9093) -}}
@@ -23,6 +24,9 @@
 {{- $listeners := list $plain -}}
 {{- if $cluster.tls.enabled -}}
 {{- $tlsListener := dict "name" "tls" "port" $tlsPort "type" "internal" "tls" true -}}
+{{- if and $cm.clientAuth (ne $authType "scram") -}}
+{{- $_ := set $tlsListener "authentication" (dict "type" "tls") -}}
+{{- end -}}
 {{- $listeners = append $listeners $tlsListener -}}
 {{- end -}}
 {{- if eq $authType "scram" -}}
@@ -56,6 +60,20 @@
   "kafka" $kafkaSpec
   "entityOperator" (dict "topicOperator" (dict) "userOperator" (dict))
 -}}
+{{- if and $cluster.tls.enabled $cm.enabled -}}
+{{- $clusterCa := dict
+  "generateCertificateAuthority" false
+  "type" "cert-manager"
+  "certManager" (dict
+    "issuerRef" (dict "name" (include "ksvc.kafkaCAIssuerName" .) "kind" "Issuer")
+    "caCertRef" (dict "secretName" (include "ksvc.kafkaCASecretName" .) "certificate" "ca.crt")
+  )
+-}}
+{{- $_ := set $spec "clusterCa" $clusterCa -}}
+{{- if $cm.clientAuth -}}
+{{- $_ := set $spec "clientsCa" (deepCopy $clusterCa) -}}
+{{- end -}}
+{{- end -}}
 {{- $extraSpec := $cluster.strimzi.extraSpec | default dict -}}
 {{- $spec = mustMergeOverwrite (deepCopy $spec) $extraSpec -}}
 apiVersion: kafka.strimzi.io/v1
@@ -112,6 +130,8 @@ spec:
 {{- define "ksvc.class.kafkaStrimziUser" -}}
 {{- $topics := dict -}}
 {{- $groups := dict -}}
+{{- $notificationTopics := dict -}}
+{{- include "ksvc.collectObjectBucketNotificationTopics" (dict "root" . "topics" $notificationTopics) -}}
 {{- range $key, $source := .Values.kafka.sources -}}
 {{- $ops := index $topics $source.topic | default dict -}}
 {{- $_ := set $ops "Read" true -}}

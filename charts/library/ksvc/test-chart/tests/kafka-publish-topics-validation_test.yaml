@@ -271,10 +271,11 @@ tests:
       objectBuckets.uploads.objectStore.name: ceph-objectstore
       objectBuckets.uploads.objectStore.namespace: rook-ceph
       objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.put.sink: api
       kafka.topics.outgoing.topic: Test-release-uploads-put
     asserts:
       - failedTemplate:
-          errorMessage: "kafka.topics.outgoing.topic sanitizes to 'test-release-uploads-put', which collides with objectBuckets.uploads.notifications.put.topicName 'test-release-uploads-put'"
+          errorMessage: "kafka.topics.outgoing.topic sanitizes to 'test-release-uploads-put', which collides with objectBuckets.uploads.notifications.events.put.topicNameTemplate 'test-release-uploads-put'"
 
   - it: rejects two Strimzi publish entries whose names sanitize to the same topic
     set:

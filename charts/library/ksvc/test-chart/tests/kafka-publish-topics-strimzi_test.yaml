@@ -293,6 +293,7 @@ tests:
       objectBuckets.uploads.objectStore.name: ceph-objectstore
       objectBuckets.uploads.objectStore.namespace: rook-ceph
       objectBuckets.uploads.notifications.put.enabled: true
+      objectBuckets.uploads.notifications.put.sink: api
       objectBuckets.uploads.notifications.put.topicName: uploads-events
       kafka.topics.uploads.topic: uploads-events
     documentSelector:
