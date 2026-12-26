@@ -221,6 +221,10 @@ long release names keep the suffix and stay distinct within the 63-char limit.
 {{- printf "%s-kafka-broker-config" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" }}
 {{- end }}
 
+{{- define "ksvc.kafkaSchemaRegistryConfigName" -}}
+{{- printf "%s-schema-registry-connection" (include "ksvc.fullname" .) | trunc 63 | trimSuffix "-" | replace "_" "-" }}
+{{- end }}
+
 {{- define "ksvc.kafkaTriggerName" -}}
 {{- printf "%s-%s-trigger" (include "ksvc.fullname" .root) .key | trunc 63 | trimSuffix "-" | replace "_" "-" }}
 {{- end }}

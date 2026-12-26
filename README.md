@@ -18,7 +18,7 @@ all supporting infrastructure. A ready-to-use application wrapper
 | `charts/app/ksvc/` | `ksvc-app`, a thin **application chart** wrapper that depends on `ksvc` and is a starting point for consumers. See its [README](charts/app/ksvc/README.md). |
 | [`MIGRATION.md`](MIGRATION.md) | Upgrade guide from `ksvc` 0.5.0 to 2.0.0, with before/after values for every breaking change; the 2.1.0+ additions are additive. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Curated release history; the newest sections summarize the 2.x releases, and `2.0.0`/`1.0.0` record the managed-Kafka breaking change and the API freeze. |
-| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-strimzi`, `kafka-publish-topics`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`, `lakehouse-gravitino`. |
+| `examples/` | Runnable reference configurations: `minimal`, `full-stack`, `postgres-only`, `kafka-consumer`, `kafka-broker`, `kafka-source-net`, `kafka-schema-registry`, `kafka-strimzi`, `kafka-publish-topics`, `kafka-redpanda`, `generated-managed-kafka`, `dragonfly-cache`, `longrunning-websocket`, `object-bucket-notifications`, `lakehouse-gravitino`. |
 | `test/` | Shared test fixtures (currently the Kyverno guardrail fixtures under `test/kyverno/`). |
 | `flux/` | Self-referential Flux GitOps bootstrap that syncs this repo into a cluster — see [flux/README.md](flux/README.md). |
 | `hack/` | Repo automation scripts: the PR version gate, local app-chart resolution, release gating and reconciliation, lock consistency, and schema, Kubernetes-version, requirements-docs, and Markdown-link checks. |
@@ -28,9 +28,10 @@ all supporting infrastructure. A ready-to-use application wrapper
 
 *   **[ksvc library chart](charts/library/ksvc/README.md)** — Knative Services
     (plus opt-in standard Deployments for long-running services), CloudNativePG,
-    Kafka sources + DLQ, DragonflyDB, Flagger canaries, optional Apache
-    Gravitino/Iceberg REST lakehouse catalogs, Ceph RGW object buckets, and
-    Kyverno admission policies. Its README is generated from `values.yaml` by
+    Kafka sources + DLQ, external schema registry connection metadata,
+    DragonflyDB, Flagger canaries, optional Apache Gravitino/Iceberg REST
+    lakehouse catalogs, Ceph RGW object buckets, and Kyverno admission
+    policies. Its README is generated from `values.yaml` by
     [helm-docs](https://github.com/norwoodj/helm-docs) (`make docs`).
 *   **[ksvc-app application chart](charts/app/ksvc/README.md)** (`charts/app/ksvc/`) — wraps `ksvc` so that
     consumers can `helm install` a normal chart. Pins a `ksvc` version via an

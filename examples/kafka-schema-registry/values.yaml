@@ -1,0 +1,28 @@
+services:
+  api:
+    image:
+      repository: ghcr.io/example-org/schema-registry-client
+      tag: "v1.0.0"
+
+# Phase 1: point at an external/existing schema registry (for example Apicurio
+# Registry or Redpanda's built-in schema registry). The chart renders only the
+# <release>-schema-registry-connection ConfigMap with reference metadata; the
+# Secret names below are placeholders and must be created out of band.
+kafka:
+  schemaRegistry:
+    enabled: true
+    endpoint: https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+    compatibility: BACKWARD
+    auth:
+      enabled: true
+      existingSecret:
+        name: schema-registry-auth
+      tokenKey: token
+    tls:
+      enabled: true
+      caCertSecret: schema-registry-ca
+      caCertKey: ca.crt
+      certSecret: schema-registry-client-tls
+      certKey: tls.crt
+      keySecret: schema-registry-client-tls
+      keyKey: tls.key

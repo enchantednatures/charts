@@ -1,0 +1,722 @@
+suite: kafka schema registry tests
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  # ---------- disabled/default behavior ----------
+  - it: should render nothing when schema registry is disabled by default
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+
+  - it: should render nothing when schema registry is explicitly disabled with refs set
+    set:
+      kafka.schemaRegistry.enabled: false
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8081
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+
+  # ---------- enabled plaintext ----------
+  - it: should render a plaintext connection ConfigMap with no registry resources
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8081/apis/registry/v3
+    documentSelector:
+      path: metadata.name
+      value: test-release-schema-registry-connection
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: apiVersion
+          value: v1
+      - equal:
+          path: metadata.name
+          value: test-release-schema-registry-connection
+      - equal:
+          path: metadata.namespace
+          value: test-ns
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: schema-registry-connection
+      - equal:
+          path: data.endpoint
+          value: https://schema-registry.example.svc.cluster.local:8081/apis/registry/v3
+      - equal:
+          path: data.compatibility
+          value: BACKWARD
+      - equal:
+          path: data
+          value:
+            endpoint: https://schema-registry.example.svc.cluster.local:8081/apis/registry/v3
+            compatibility: BACKWARD
+      - notExists:
+          path: data["auth.existingSecret.name"]
+      - notExists:
+          path: data["auth.tokenKey"]
+      - notExists:
+          path: data["tls.caCertSecret"]
+      - notExists:
+          path: data["tls.certSecret"]
+      - notExists:
+          path: data["tls.keySecret"]
+
+  - it: should honor a custom compatibility mode
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: http://apicurio.registry.svc:8080/apis/registry/v3
+      kafka.schemaRegistry.compatibility: FULL_TRANSITIVE
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.compatibility
+          value: FULL_TRANSITIVE
+
+  - it: should accept an uppercase HTTP scheme
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: HTTPS://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: HTTPS://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+
+  - it: should accept a plain http endpoint with a path and query string
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: http://schema-registry:8081/apis/registry/v3?format=avro
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: http://schema-registry:8081/apis/registry/v3?format=avro
+
+  - it: should accept a valid lower-bound port
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: http://schema-registry:1
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: http://schema-registry:1
+
+  - it: should accept a valid upper-bound port
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:65535/apis/registry/v3
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: https://schema-registry.example.svc.cluster.local:65535/apis/registry/v3
+
+  - it: should accept a bracketed IPv6 host with a valid port
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: http://[2001:db8::1]:8080/apis/registry/v3
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: http://[2001:db8::1]:8080/apis/registry/v3
+
+  - it: should render a padded endpoint trimmed to the validated URL
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: "  https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3  "
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+
+  - it: should render a block-scalar endpoint trimmed to the validated URL
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: |
+        https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+
+  # ---------- auth and TLS reference metadata ----------
+  - it: should render auth and TLS reference metadata without secret values
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.compatibility: FORWARD
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.auth.tokenKey: token
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+      kafka.schemaRegistry.tls.caCertKey: ca.crt
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.certKey: tls.crt
+      kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.keyKey: tls.key
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data.endpoint
+          value: https://schema-registry.example.svc.cluster.local:8443
+      - equal:
+          path: data.compatibility
+          value: FORWARD
+      - equal:
+          path: data["auth.existingSecret.name"]
+          value: schema-registry-auth
+      - equal:
+          path: data["auth.tokenKey"]
+          value: token
+      - equal:
+          path: data["tls.caCertSecret"]
+          value: schema-registry-ca
+      - equal:
+          path: data["tls.caCertKey"]
+          value: ca.crt
+      - equal:
+          path: data["tls.certSecret"]
+          value: schema-registry-client-tls
+      - equal:
+          path: data["tls.certKey"]
+          value: tls.crt
+      - equal:
+          path: data["tls.keySecret"]
+          value: schema-registry-client-tls
+      - equal:
+          path: data["tls.keyKey"]
+          value: tls.key
+      - equal:
+          path: data
+          value:
+            endpoint: https://schema-registry.example.svc.cluster.local:8443
+            compatibility: FORWARD
+            auth.existingSecret.name: schema-registry-auth
+            auth.tokenKey: token
+            tls.caCertSecret: schema-registry-ca
+            tls.caCertKey: ca.crt
+            tls.certSecret: schema-registry-client-tls
+            tls.certKey: tls.crt
+            tls.keySecret: schema-registry-client-tls
+            tls.keyKey: tls.key
+
+  - it: should honor custom auth and TLS secret keys
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.auth.tokenKey: bearer-token
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+      kafka.schemaRegistry.tls.caCertKey: root.pem
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.certKey: client.pem
+      kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.keyKey: client.key
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data["auth.tokenKey"]
+          value: bearer-token
+      - equal:
+          path: data["tls.caCertKey"]
+          value: root.pem
+      - equal:
+          path: data["tls.certKey"]
+          value: client.pem
+      - equal:
+          path: data["tls.keyKey"]
+          value: client.key
+
+  - it: should omit auth metadata when auth is disabled even if a secret name is set
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - notExists:
+          path: data["auth.existingSecret.name"]
+      - notExists:
+          path: data["auth.tokenKey"]
+      - equal:
+          path: data
+          value:
+            endpoint: https://schema-registry.example.svc.cluster.local:8443
+            compatibility: BACKWARD
+
+  - it: should omit TLS metadata when TLS is disabled even if refs are set
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - notExists:
+          path: data["tls.caCertSecret"]
+      - notExists:
+          path: data["tls.certSecret"]
+      - notExists:
+          path: data["tls.keySecret"]
+      - equal:
+          path: data
+          value:
+            endpoint: https://schema-registry.example.svc.cluster.local:8443
+            compatibility: BACKWARD
+
+  - it: should render only the CA reference for TLS without a client certificate pair
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data["tls.caCertSecret"]
+          value: schema-registry-ca
+      - equal:
+          path: data["tls.caCertKey"]
+          value: ca.crt
+      - notExists:
+          path: data["tls.certSecret"]
+      - notExists:
+          path: data["tls.keySecret"]
+      - equal:
+          path: data
+          value:
+            endpoint: https://schema-registry.example.svc.cluster.local:8443
+            compatibility: BACKWARD
+            tls.caCertSecret: schema-registry-ca
+            tls.caCertKey: ca.crt
+
+  # ---------- endpoint validation ----------
+  - it: should fail when enabled without an endpoint
+    set:
+      kafka.schemaRegistry.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint is required when kafka.schemaRegistry.enabled=true — provide an http(s) URL for the existing schema registry"
+
+  - it: should fail when the endpoint scheme is not http or https
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: ftp://schema-registry.example.svc.cluster.local:8081
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got ftp://schema-registry.example.svc.cluster.local:8081)"
+
+  - it: should fail when the endpoint has no host
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: http://
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got http://)"
+
+  - it: should fail when the endpoint contains whitespace
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: "https://schema registry.example.svc.cluster.local:8081"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got https://schema registry.example.svc.cluster.local:8081)"
+
+  - it: should fail when the endpoint embeds credentials in userinfo
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: "https://user:pass@schema-registry.example.svc.cluster.local:8443"
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got https://user:pass@schema-registry.example.svc.cluster.local:8443)"
+
+  - it: should fail when the endpoint has no host before the port
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://:8443/apis/registry/v3
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got https://:8443/apis/registry/v3)"
+
+  - it: should fail when the endpoint port is zero
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:0
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got https://schema-registry.example.svc.cluster.local:0)"
+
+  - it: should fail when the endpoint port is above 65535
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:99999
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got https://schema-registry.example.svc.cluster.local:99999)"
+
+  - it: should fail when the endpoint port is 65536
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: http://schema-registry:65536/apis/registry/v3
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got http://schema-registry:65536/apis/registry/v3)"
+
+  - it: should fail when the endpoint port is not an integer
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:notaport
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.endpoint must be a valid http(s) URL with a host (got https://schema-registry.example.svc.cluster.local:notaport)"
+
+  # ---------- compatibility validation ----------
+  - it: should fail on an unsupported compatibility mode
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8081
+      kafka.schemaRegistry.compatibility: FULL_ALL
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.compatibility must be one of BACKWARD, BACKWARD_TRANSITIVE, FORWARD, FORWARD_TRANSITIVE, FULL, FULL_TRANSITIVE, NONE (got FULL_ALL)"
+
+  # ---------- auth validation ----------
+  - it: should fail when auth is enabled without an existing Secret name
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.existingSecret.name is required when kafka.schemaRegistry.auth.enabled=true — reference an existing Secret (inline credentials are not supported)"
+
+  - it: should fail when auth references an invalid Secret name
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: Bad_Secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.existingSecret.name must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_Secret)"
+
+  - it: should fail when auth references a Secret name with a label longer than 63 characters
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.auth
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.existingSecret.name must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.auth)"
+
+  - it: should fail when auth references a Secret name with an empty component
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry..auth
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.existingSecret.name must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got schema-registry..auth)"
+
+  - it: should accept a dotted Secret name with labels up to 63 characters and total up to 253 characters
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b.schema-registry-auth
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data["auth.existingSecret.name"]
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b.schema-registry-auth
+
+  - it: should fail when auth is enabled with an empty tokenKey
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.auth.tokenKey: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.tokenKey is required and must be non-empty when kafka.schemaRegistry.auth.enabled=true"
+
+  - it: should fail when auth references an invalid tokenKey
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.auth.tokenKey: bad/token
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.tokenKey must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got bad/token)"
+
+  # ---------- TLS validation ----------
+  - it: should render TLS enabled with no Secret references without validating unused keys
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertKey: bad/ca
+      kafka.schemaRegistry.tls.certKey: bad/cert
+      kafka.schemaRegistry.tls.keyKey: bad/key
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data
+          value:
+            endpoint: https://schema-registry.example.svc.cluster.local:8443
+            compatibility: BACKWARD
+
+  - it: should validate only the CA key when only the CA Secret is set
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+      kafka.schemaRegistry.tls.certKey: bad/cert
+      kafka.schemaRegistry.tls.keyKey: bad/key
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data
+          value:
+            endpoint: https://schema-registry.example.svc.cluster.local:8443
+            compatibility: BACKWARD
+            tls.caCertSecret: schema-registry-ca
+            tls.caCertKey: ca.crt
+
+  - it: should validate both client certificate and key when the pair is set
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.certKey: client.crt
+      kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.keyKey: client.key
+    documentSelector:
+      path: kind
+      value: ConfigMap
+    asserts:
+      - equal:
+          path: data
+          value:
+            endpoint: https://schema-registry.example.svc.cluster.local:8443
+            compatibility: BACKWARD
+            tls.certSecret: schema-registry-client-tls
+            tls.certKey: client.crt
+            tls.keySecret: schema-registry-client-tls
+            tls.keyKey: client.key
+
+  - it: should fail when TLS has certSecret without keySecret
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.certSecret and kafka.schemaRegistry.tls.keySecret must be provided together as a client certificate/key pair"
+
+  - it: should fail when TLS has keySecret without certSecret
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.certSecret and kafka.schemaRegistry.tls.keySecret must be provided together as a client certificate/key pair"
+
+  - it: should fail when TLS references an invalid CA Secret name
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: Bad_CA
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.caCertSecret must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_CA)"
+
+  - it: should fail when TLS references an invalid CA key
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+      kafka.schemaRegistry.tls.caCertKey: bad/ca
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.caCertKey must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got bad/ca)"
+
+  - it: should fail when TLS references an invalid cert key
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.certKey: bad/cert
+      kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.certKey must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got bad/cert)"
+
+  - it: should fail when TLS references an invalid keyKey
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.keyKey: bad/key
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.keyKey must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got bad/key)"
+
+  - it: should fail when TLS references an invalid key Secret name
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.keySecret: Bad_Key
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.keySecret must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_Key)"
+
+  # ---------- shape validation ----------
+  - it: should fail when kafka.schemaRegistry is not a map
+    set:
+      kafka.schemaRegistry: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry must be a map (got not-a-map)"
+
+  - it: should fail when kafka.schemaRegistry.auth is not a map
+    set:
+      kafka.schemaRegistry.auth: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth must be a map (got not-a-map)"
+
+  - it: should fail when kafka.schemaRegistry.tls is not a map
+    set:
+      kafka.schemaRegistry.tls: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls must be a map (got not-a-map)"
+
+  - it: should fail when kafka.schemaRegistry.auth.existingSecret is not a map
+    set:
+      kafka.schemaRegistry.auth.existingSecret: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.existingSecret must be a map (got not-a-map)"
+
+  - it: should fail on an unknown kafka.schemaRegistry field
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.unknownField: value
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.unknownField is not a supported field (allowed: enabled, endpoint, compatibility, auth, tls)"
+
+  - it: should fail on an unknown kafka.schemaRegistry.tls field
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.unexpected: value
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.unexpected is not a supported field (allowed: enabled, caCertSecret, caCertKey, certSecret, certKey, keySecret, keyKey)"
+
+  - it: should fail on inline kafka.schemaRegistry.auth.username
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.username: user
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.username is not a supported field (allowed: enabled, existingSecret, tokenKey) — inline credentials are not supported; reference an existing Secret via auth.existingSecret.name"
+
+  - it: should fail on inline kafka.schemaRegistry.auth.password
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.password: secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.password is not a supported field (allowed: enabled, existingSecret, tokenKey) — inline credentials are not supported; reference an existing Secret via auth.existingSecret.name"
+
+  - it: should fail on an unknown kafka.schemaRegistry.auth.existingSecret field
+    set:
+      kafka.schemaRegistry.enabled: true
+      kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.auth.existingSecret.key: token
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.existingSecret.key is not a supported field (allowed: name)"
