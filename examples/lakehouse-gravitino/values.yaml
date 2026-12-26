@@ -1,0 +1,66 @@
+# Apache Gravitino + Iceberg REST catalog example (Experimental).
+#
+# Prerequisites:
+#   - Existing Secrets for the external Gravitino metastore and Iceberg JDBC
+#     catalog credentials (placeholder names below; replace them with your own).
+#   - An ObjectBucketClaim StorageClass and Rook Ceph RGW (or another S3
+#     endpoint) for the chart-managed warehouse bucket.
+#   - No credentials are stored in this file or rendered into ConfigMaps.
+services:
+  api:
+    image:
+      repository: ghcr.io/example-org/lakehouse-api
+      tag: "v1.0.0"
+
+objectBuckets:
+  lakehouse:
+    storageClassName: ceph-bucket
+    endpointURL: http://rook-ceph-rgw-ceph-objectstore.rook-ceph.svc:80
+    region: us-east-1
+
+lakehouse:
+  gravitino:
+    enabled: true
+    image:
+      repository: apache/gravitino
+      tag: "2.0.0"
+      pullPolicy: IfNotPresent
+    replicas: 1
+    port: 8090
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "1Gi"
+      limits:
+        cpu: "2"
+        memory: "4Gi"
+    service:
+      type: ClusterIP
+      port: 8090
+    podDisruptionBudget:
+      enabled: false
+    metastore:
+      jdbcUrl: jdbc:postgresql://postgresql.example.svc.cluster.local:5432/gravitino
+      userSecretRef:
+        name: gravitino-metastore-jdbc
+        key: username
+      passwordSecretRef:
+        name: gravitino-metastore-jdbc
+        key: password
+    iceberg:
+      catalogName: lakehouse
+      port: 9001
+      jdbc:
+        url: jdbc:postgresql://postgresql.example.svc.cluster.local:5432/gravitino_iceberg
+        userSecretRef:
+          name: gravitino-iceberg-jdbc
+          key: username
+        passwordSecretRef:
+          name: gravitino-iceberg-jdbc
+          key: password
+      warehouse:
+        bucketRef: lakehouse
+        path: warehouse
+        pathStyleAccess: true
+      auth:
+        enabled: false
