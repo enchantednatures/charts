@@ -1,0 +1,424 @@
+suite: lakehouse gravitino service binding (Knative)
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  objectBuckets.lakehouse.storageClassName: ceph-bucket
+  objectBuckets.lakehouse.endpointURL: http://rgw.example:80
+  objectBuckets.lakehouse.region: us-east-1
+  lakehouse.gravitino.enabled: true
+  lakehouse.gravitino.metastore.jdbcUrl: jdbc:postgresql://metastore.example:5432/gravitino
+  lakehouse.gravitino.metastore.userSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.userSecretRef.key: username
+  lakehouse.gravitino.metastore.passwordSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.jdbc.url: jdbc:postgresql://iceberg.example:5432/iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.key: username
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.warehouse.bucketRef: lakehouse
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: does not inject lakehouse env when the service has no binding
+    asserts:
+      - isNull:
+          path: spec.template.spec.containers[0].env
+        documentIndex: 0
+
+  - it: binds to the chart-managed connection ConfigMap with default env names
+    set:
+      services.api.lakehouse.gravitino: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: APP__LAKEHOUSE__REST_URI
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: test-release-gravitino-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: uri
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: APP__LAKEHOUSE__CATALOG
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: catalog
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: APP__LAKEHOUSE__WAREHOUSE
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.configMapKeyRef.key
+          value: warehouse
+      - notExists:
+          path: spec.template.spec.containers[0].env[3]
+
+  - it: derives the chart-managed connection ConfigMap from fullnameOverride
+    set:
+      global.fullnameOverride: custom-app
+      services.api.lakehouse.gravitino: {}
+    documentSelector:
+      path: metadata.name
+      value: custom-app-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: custom-app-gravitino-connection
+
+  - it: honors custom envNames and skips empty targets
+    set:
+      services.api.lakehouse.gravitino:
+        envNames:
+          uri: MY_LAKEHOUSE_URI
+          catalog: ""
+          warehouse: MY_LAKEHOUSE_WAREHOUSE
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: MY_LAKEHOUSE_URI
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: uri
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: MY_LAKEHOUSE_WAREHOUSE
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: warehouse
+
+  - it: prepends generated env vars so dependent $(VAR) entries expand and keeps existing conflicts
+    set:
+      services.api.env:
+        - name: APP__LAKEHOUSE__CATALOG
+          value: existing-catalog
+        - name: DERIVED_REST_URL
+          value: "$(APP__LAKEHOUSE__REST_URI)/$(APP__LAKEHOUSE__CATALOG)"
+        - name: APP__LAKEHOUSE__WAREHOUSE_CONFLICT
+          value: kept
+      services.api.lakehouse.gravitino:
+        envNames:
+          uri: APP__LAKEHOUSE__REST_URI
+          catalog: APP__LAKEHOUSE__CATALOG
+          warehouse: APP__LAKEHOUSE__WAREHOUSE
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 5
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: APP__LAKEHOUSE__REST_URI
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: APP__LAKEHOUSE__WAREHOUSE
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: APP__LAKEHOUSE__CATALOG
+      - equal:
+          path: spec.template.spec.containers[0].env[2].value
+          value: existing-catalog
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: DERIVED_REST_URL
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: APP__LAKEHOUSE__WAREHOUSE_CONFLICT
+          # (asserted for stable existing env ordering)
+
+  - it: injects optional auth token from an existing Secret via secretKeyRef
+    set:
+      services.api.lakehouse.gravitino:
+        auth:
+          secretName: gravitino-rest-auth
+          tokenKey: api-token
+          envName: APP__LAKEHOUSE__TOKEN
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 4
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: APP__LAKEHOUSE__TOKEN
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.name
+          value: gravitino-rest-auth
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.key
+          value: api-token
+      - notExists:
+          path: spec.template.spec.containers[0].env[3].value
+
+  - it: skips the auth token when auth.envName is empty
+    set:
+      services.api.lakehouse.gravitino:
+        auth:
+          secretName: gravitino-rest-auth
+          envName: ""
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+
+  - it: permits auth-only bindings when all envNames targets are skipped
+    set:
+      services.api.lakehouse.gravitino:
+        envNames:
+          uri: ""
+          catalog: ""
+          warehouse: ""
+        auth:
+          secretName: gravitino-rest-auth
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 1
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: APP__LAKEHOUSE__TOKEN
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name
+          value: gravitino-rest-auth
+
+---
+suite: lakehouse gravitino service binding (Deployment and external ConfigMap)
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: injects connection variables into a Deployment from an external ConfigMap
+    set:
+      services.api.workload.type: Deployment
+      services.api.lakehouse.gravitino:
+        configMapName: external-gravitino-connection
+        auth:
+          secretName: external-gravitino-token
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: external-gravitino-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: uri
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.name
+          value: external-gravitino-token
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.key
+          value: token
+
+  - it: works with explicit external ConfigMap even when lakehouse component is disabled
+    set:
+      services.api.lakehouse.gravitino:
+        configMapName: external-gravitino-connection
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: external-gravitino-connection
+
+---
+suite: lakehouse gravitino service binding validation
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  objectBuckets.lakehouse.storageClassName: ceph-bucket
+  lakehouse.gravitino.enabled: true
+  lakehouse.gravitino.metastore.jdbcUrl: jdbc:postgresql://metastore.example:5432/gravitino
+  lakehouse.gravitino.metastore.userSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.userSecretRef.key: username
+  lakehouse.gravitino.metastore.passwordSecretRef.name: gravitino-metastore
+  lakehouse.gravitino.metastore.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.jdbc.url: jdbc:postgresql://iceberg.example:5432/iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.userSecretRef.key: username
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.name: gravitino-iceberg
+  lakehouse.gravitino.iceberg.jdbc.passwordSecretRef.key: password
+  lakehouse.gravitino.iceberg.warehouse.bucketRef: lakehouse
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: fails when configMapName is empty and the chart-managed component is disabled
+    set:
+      lakehouse.gravitino.enabled: false
+      services.api.lakehouse.gravitino: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.configMapName is empty but lakehouse.gravitino.enabled is false — set configMapName to reference an existing Gravitino connection ConfigMap or enable the chart-managed lakehouse.gravitino component"
+
+  - it: fails for an invalid ConfigMap name
+    set:
+      services.api.lakehouse.gravitino:
+        configMapName: Bad_ConfigMap
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.configMapName must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_ConfigMap)"
+
+  - it: fails for an invalid environment variable name
+    set:
+      services.api.lakehouse.gravitino:
+        envNames:
+          uri: "BAD-NAME"
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.envNames.uri must be a valid environment variable name (got BAD-NAME)"
+
+  - it: fails for duplicate environment variable targets
+    set:
+      services.api.lakehouse.gravitino:
+        envNames:
+          uri: SAME_NAME
+          catalog: SAME_NAME
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.envNames contains duplicate target SAME_NAME"
+
+  - it: fails when every environment variable target is skipped without auth
+    set:
+      services.api.lakehouse.gravitino:
+        envNames:
+          uri: ""
+          catalog: ""
+          warehouse: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.envNames must set at least one variable name"
+
+  - it: fails for an invalid auth Secret name
+    set:
+      services.api.lakehouse.gravitino:
+        auth:
+          secretName: Bad_Secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.auth.secretName must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_Secret)"
+
+  - it: fails for an invalid auth token key
+    set:
+      services.api.lakehouse.gravitino:
+        auth:
+          secretName: gravitino-rest-auth
+          tokenKey: "bad key"
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.auth.tokenKey must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got bad key)"
+
+  - it: fails for an invalid auth environment variable name
+    set:
+      services.api.lakehouse.gravitino:
+        auth:
+          secretName: gravitino-rest-auth
+          envName: "BAD-TOKEN"
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.auth.envName must be a valid environment variable name (got BAD-TOKEN)"
+
+  - it: fails when auth envName duplicates a ConfigMap target
+    set:
+      services.api.lakehouse.gravitino:
+        auth:
+          secretName: gravitino-rest-auth
+          envName: APP__LAKEHOUSE__CATALOG
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.auth.envName duplicates environment variable target APP__LAKEHOUSE__CATALOG"
+
+  - it: rejects unknown binding fields and inline credentials
+    set:
+      services.api.lakehouse.gravitino:
+        auth:
+          secretName: gravitino-rest-auth
+          token: inline-secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.auth.token is not a supported field (allowed: secretName, tokenKey, envName) — inline credentials are not supported; reference an existing Secret via auth.secretName"
+
+  - it: fails when lakehouse binding is not a map
+    set:
+      services.api.lakehouse: bad
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse must be a map (got bad)"
+
+  - it: fails when gravitino binding is not a map
+    set:
+      services.api.lakehouse.gravitino: bad
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino must be a map (got bad)"
+
+  - it: fails when envNames is not a map
+    set:
+      services.api.lakehouse.gravitino.envNames: bad
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.envNames must be a map (got bad)"
+
+  - it: fails when auth is not a map
+    set:
+      services.api.lakehouse.gravitino.auth: bad
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.lakehouse.gravitino.auth must be a map (got bad)"
+
+  - it: fails when the chart-managed warehouse bucket is missing
+    set:
+      lakehouse.gravitino.iceberg.warehouse.bucketRef: ""
+      services.api.lakehouse.gravitino: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.iceberg.warehouse.bucketRef is required when lakehouse.gravitino.enabled=true"
+
+  - it: fails when the chart-managed warehouse bucket does not exist
+    set:
+      lakehouse.gravitino.iceberg.warehouse.bucketRef: missing
+      services.api.lakehouse.gravitino: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "lakehouse.gravitino.iceberg.warehouse.bucketRef references 'missing' which does not exist in objectBuckets"

@@ -10,6 +10,7 @@ merged. We must apply defaults explicitly before rendering.
   {{/* Validate shapes before defaults are merged so non-map values are not
        silently replaced or allowed to fail with cryptic template errors. */}}
   {{- include "ksvc.validate.kafkaSchemaRegistryShapes" . -}}
+  {{- include "ksvc.validate.serviceLakehouseShapes" . -}}
 
   {{/* ============================================================ */}}
   {{/* Apply defaults for values not provided by the consumer       */}}
@@ -242,6 +243,7 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     "env" (list)
     "envFrom" (list)
     "objectBuckets" (dict)
+    "lakehouse" (dict)
     "serviceAccountName" ""
     "securityContext" (dict
       "runAsNonRoot" true
@@ -393,6 +395,69 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
             {{- end -}}
           {{- end -}}
           {{- $_ := set $merged "env" $env -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{/* Expose chart-managed or external Gravitino connection metadata. */}}
+    {{- $svcLakehouse := $merged.lakehouse | default dict -}}
+    {{- if kindIs "map" $svcLakehouse -}}
+      {{- if hasKey $svcLakehouse "gravitino" -}}
+        {{- $rawBinding := index $svcLakehouse "gravitino" -}}
+        {{- if kindIs "map" $rawBinding -}}
+          {{- $bindingDefaults := dict
+            "configMapName" ""
+            "envNames" (dict
+              "uri" "APP__LAKEHOUSE__REST_URI"
+              "catalog" "APP__LAKEHOUSE__CATALOG"
+              "warehouse" "APP__LAKEHOUSE__WAREHOUSE"
+            )
+            "auth" (dict
+              "secretName" ""
+              "tokenKey" "token"
+              "envName" "APP__LAKEHOUSE__TOKEN"
+            )
+          -}}
+          {{- $binding := mustMergeOverwrite (deepCopy $bindingDefaults) (deepCopy $rawBinding) -}}
+          {{- $_ := set $svcLakehouse "gravitino" $binding -}}
+          {{- $_ := set $merged "lakehouse" $svcLakehouse -}}
+          {{- $configMapName := $binding.configMapName | default "" | toString -}}
+          {{- if not $configMapName -}}
+            {{- if and $.Values.lakehouse (kindIs "map" $.Values.lakehouse) (kindIs "map" $.Values.lakehouse.gravitino) $.Values.lakehouse.gravitino.enabled -}}
+              {{- $configMapName = include "ksvc.gravitinoConnectionName" $ -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $env := $merged.env | default list -}}
+          {{- $existingEnv := dict -}}
+          {{- range $entry := $env -}}
+            {{- if and (kindIs "map" $entry) (hasKey $entry "name") -}}
+              {{- $_ := set $existingEnv (toString (index $entry "name")) true -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $generatedEnv := list -}}
+          {{- $envNames := $binding.envNames | default dict -}}
+          {{- if and (kindIs "map" $envNames) $configMapName -}}
+            {{- range $field := list "uri" "catalog" "warehouse" -}}
+              {{- $target := toString (index $envNames $field | default "") -}}
+              {{- if and $target (not (hasKey $existingEnv $target)) -}}
+                {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" $field))) -}}
+                {{- $_ := set $existingEnv $target true -}}
+              {{- end -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $auth := $binding.auth | default dict -}}
+          {{- if kindIs "map" $auth -}}
+            {{- $secretName := $auth.secretName | default "" | toString -}}
+            {{- $tokenKey := $auth.tokenKey | default "token" | toString -}}
+            {{- $authEnvName := $auth.envName | default "" | toString -}}
+            {{- if and $secretName $authEnvName (not (hasKey $existingEnv $authEnvName)) -}}
+              {{- $generatedEnv = append $generatedEnv (dict "name" $authEnvName "valueFrom" (dict "secretKeyRef" (dict "name" $secretName "key" $tokenKey))) -}}
+              {{- $_ := set $existingEnv $authEnvName true -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if $generatedEnv -}}
+            {{- $mergedEnv := concat $generatedEnv $env -}}
+            {{- $_ := set $merged "env" $mergedEnv -}}
+          {{- end -}}
         {{- end -}}
       {{- end -}}
     {{- end -}}

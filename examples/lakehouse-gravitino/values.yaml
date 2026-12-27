@@ -5,12 +5,28 @@
 #     catalog credentials (placeholder names below; replace them with your own).
 #   - An ObjectBucketClaim StorageClass and Rook Ceph RGW (or another S3
 #     endpoint) for the chart-managed warehouse bucket.
+#   - An existing Secret for the optional Iceberg REST auth token when
+#     services.api.lakehouse.gravitino.auth.secretName is set (placeholder name
+#     below; replace it or leave auth.secretName empty to disable auth).
 #   - No credentials are stored in this file or rendered into ConfigMaps.
 services:
   api:
     image:
       repository: ghcr.io/example-org/lakehouse-api
       tag: "v1.0.0"
+    lakehouse:
+      gravitino:
+        # Empty uses the chart-managed <release>-gravitino-connection ConfigMap.
+        configMapName: ""
+        envNames:
+          uri: APP__LAKEHOUSE__REST_URI
+          catalog: APP__LAKEHOUSE__CATALOG
+          warehouse: APP__LAKEHOUSE__WAREHOUSE
+        auth:
+          # Optional existing Secret injected via secretKeyRef; no inline token.
+          secretName: gravitino-rest-auth
+          tokenKey: token
+          envName: APP__LAKEHOUSE__TOKEN
 
 objectBuckets:
   lakehouse:
