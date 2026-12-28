@@ -31,6 +31,23 @@ postgres:
   enabled: true
   version: "16"
   instances: 2
+  # Declarative per-service databases and least-privilege managed roles.
+  # passwordSecret references an existing kubernetes.io/basic-auth Secret
+  # (username + password keys); plaintext passwords are never rendered.
+  roles:
+    api:
+      login: true
+      createdb: false
+      connectionLimit: 50
+      passwordSecret:
+        name: api-postgres-credentials
+  databases:
+    api:
+      name: api
+      owner: api
+      encoding: UTF8
+      template: template0
+      ensure: present
   storage:
     size: "100Gi"
     storageClassName: "standard"

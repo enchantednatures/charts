@@ -42,6 +42,31 @@ spec:
     initdb:
       postInitApplicationSQL:
         {{- toYaml $pg.postInitSQL | nindent 8 }}
+  {{- $managedRoles := $pg.roles | default dict }}
+  {{- if gt (len $managedRoles) 0 }}
+  managed:
+    roles:
+      {{- range $key, $role := $managedRoles }}
+      - name: {{ $role.name | default $key | quote }}
+        ensure: {{ $role.ensure | default "present" }}
+        login: {{ if hasKey $role "login" }}{{ $role.login }}{{ else }}true{{ end }}
+        createdb: {{ if hasKey $role "createdb" }}{{ $role.createdb }}{{ else }}false{{ end }}
+        superuser: false
+        {{- if hasKey $role "connectionLimit" }}
+        connectionLimit: {{ $role.connectionLimit }}
+        {{- end }}
+        {{- if $role.inRoles }}
+        inRoles:
+          {{- range $role.inRoles }}
+          - {{ . | quote }}
+          {{- end }}
+        {{- end }}
+        {{- if and (kindIs "map" $role.passwordSecret) $role.passwordSecret.name }}
+        passwordSecret:
+          name: {{ $role.passwordSecret.name | quote }}
+        {{- end }}
+      {{- end }}
+  {{- end }}
   {{- if and $pg.certManager $pg.certManager.enabled }}
   certificates:
     serverTLSSecret: {{ include "ksvc.postgresServerTLSSecret" . }}

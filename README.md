@@ -76,7 +76,7 @@ The chart owns managed topic lifecycle; do not enable provider auto-create while
 | [Knative Eventing](https://knative.dev/docs/eventing/) | `pingsources`, `kafka.broker`, `kafka.triggers`, bucket notifications | Provides the `PingSource`, `Broker`, and `Trigger` CRs and their controllers, plus the core controller required by notification `KafkaSource`s. |
 | [Knative Eventing Kafka](https://github.com/knative-extensions/eventing-kafka-broker) | `kafka.sources`, `kafka.broker`, bucket notifications | Provides the `KafkaSource` CR, the Kafka Broker implementation, and their controllers. |
 | A Kafka cluster: [Strimzi](https://strimzi.io/) **or** [Redpanda](https://docs.redpanda.com/current/deploy/redpanda/kubernetes/) operator | `kafka.sources`, `kafka.cluster` | The chart renders `KafkaSource` and, when `kafka.cluster.enabled: true`, a managed Strimzi (`Kafka`, `KafkaNodePool`, `KafkaTopic`, `KafkaUser`) or Redpanda (`Redpanda`, `Topic`, `User`) cluster plus a per-release `ConfigMap` for the Broker. The default `bootstrapServers` (`kafka.kafka.svc.cluster.local:9092`) matches a Strimzi `Kafka` named `kafka` in namespace `kafka`; with an external Redpanda cluster, point `bootstrapServers` at its seed service. Topics must exist unless managed topic creation is enabled. |
-| [CloudNativePG](https://cloudnative-pg.io/) operator | `postgres.enabled` | Provides `Cluster`, `Pooler`, `ScheduledBackup`. Also requires a `ClusterImageCatalog` named `postgresql` containing the requested major version (the chart default); apply one from the [CloudNativePG catalogs](https://github.com/cloudnative-pg/artifacts/tree/main/image-catalogs) or override `postgres.imageCatalog.name`. |
+| [CloudNativePG](https://cloudnative-pg.io/) operator | `postgres.enabled` | Provides `Cluster`, `Database`, `Pooler`, `ScheduledBackup`. `postgres.databases` renders `Database` resources and `postgres.roles` renders `Cluster.spec.managed.roles`; each managed role's `passwordSecret` references an existing `kubernetes.io/basic-auth` Secret. Also requires a `ClusterImageCatalog` named `postgresql` containing the requested major version (the chart default); apply one from the [CloudNativePG catalogs](https://github.com/cloudnative-pg/artifacts/tree/main/image-catalogs) or override `postgres.imageCatalog.name`. |
 | [Barman Cloud plugin](https://github.com/cloudnative-pg/plugin-barman-cloud) | `postgres.backup.enabled` | Provides the `ObjectStore` CR (`barmancloud.cnpg.io/v1`) used for S3 backups and WAL archiving. |
 | [Prometheus Operator](https://github.com/prometheus-operator/prometheus-operator) CRDs | `postgres.monitoring.enabled` (default `true` when Postgres is enabled) | Renders `PodMonitor` and `PrometheusRule`. Disable monitoring if the CRDs are absent. A Prometheus instance is also required by Flagger. |
 | [Dragonfly Operator](https://github.com/dragonflydb/dragonfly-operator) | `dragonfly.enabled` | Provides the `Dragonfly` CR (`dragonflydb.io/v1alpha1`). |
@@ -95,7 +95,7 @@ requires Kubernetes >= 1.32; the Strimzi e2e job pins a Kind 1.32 node image.
 
 ### Compatibility matrix
 
-This matrix targets the `ksvc` **2.7.0** line and the `ksvc-app` wrapper. Both
+This matrix targets the `ksvc` **2.8.0** line and the `ksvc-app` wrapper. Both
 charts expose the same values surface; `ksvc-app` pins a matching published
 `ksvc` release.
 
@@ -126,7 +126,7 @@ charts expose the same values surface; `ksvc-app` pins a matching published
 | `sources.knative.dev/v1beta1` | KafkaSource |
 | `sources.knative.dev/v1` | PingSource |
 | `eventing.knative.dev/v1` | Broker, Trigger |
-| `postgresql.cnpg.io/v1` | Cluster, Pooler, ScheduledBackup |
+| `postgresql.cnpg.io/v1` | Cluster, Database, Pooler, ScheduledBackup |
 | `barmancloud.cnpg.io/v1` | ObjectStore |
 | `monitoring.coreos.com/v1` | PodMonitor, PrometheusRule |
 | `dragonflydb.io/v1alpha1` | Dragonfly |

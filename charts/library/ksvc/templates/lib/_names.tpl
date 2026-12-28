@@ -215,6 +215,20 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- printf "%s-postgres" (include "ksvc.fullname" .) }}
 {{- end }}
 
+{{/*
+ksvc.postgresDatabaseName — Deterministic Database resource name for one
+postgres.databases map entry: <fullname>-<key>, hash-truncated when over 63
+characters.
+*/}}
+{{- define "ksvc.postgresDatabaseName" -}}
+{{- $base := printf "%s-%s" (include "ksvc.fullname" .root) .key | replace "_" "-" -}}
+{{- if gt (len $base) 63 -}}
+{{- include "ksvc.hashTruncateName" (dict "name" $base "maxLength" 63) -}}
+{{- else -}}
+{{- $base | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end }}
+
 {{- define "ksvc.dragonflyName" -}}
 {{- printf "%s-dragonfly" (include "ksvc.fullname" .) }}
 {{- end }}

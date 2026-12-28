@@ -724,6 +724,28 @@
               "$ref": "#/$defs/issuerRef"
             }
           }
+        },
+        "databases": {
+          "type": "object",
+          "description": "Map of declarative logical databases rendered as CloudNativePG Database resources. Keys must be DNS-1123 labels and become the <release>-<key> resource name suffix and default PostgreSQL database name; owner is required and must reference a role declared in postgres.roles. Empty renders no Database resources.",
+          "propertyNames": {
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+            "maxLength": 63
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/postgresDatabaseEntry"
+          }
+        },
+        "roles": {
+          "type": "object",
+          "description": "Map of CloudNativePG managed roles rendered under Cluster.spec.managed.roles. Keys must be DNS-1123 labels and default the PostgreSQL role name. Credentials are referenced only from existing Secrets via passwordSecret.name; plaintext passwords are rejected. Empty renders no managed roles.",
+          "propertyNames": {
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+            "maxLength": 63
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/postgresRoleEntry"
+          }
         }
       }
     },
@@ -2364,6 +2386,114 @@
         },
         "resources": {
           "$ref": "#/$defs/resources"
+        }
+      }
+    },
+    "postgresDatabaseEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "owner"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_$-]*$",
+          "description": "PostgreSQL database name; defaults to the map key when omitted. Reserved names postgres, template0, and template1 are rejected at render time."
+        },
+        "owner": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_$-]*$",
+          "description": "Owning role name; must reference a role declared in postgres.roles."
+        },
+        "encoding": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional CREATE DATABASE ENCODING value (for example UTF8)."
+        },
+        "template": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional CREATE DATABASE TEMPLATE value (for example template0)."
+        },
+        "ensure": {
+          "type": "string",
+          "enum": [
+            "present",
+            "absent"
+          ],
+          "description": "Whether the Database resource ensures the database is present or absent."
+        }
+      }
+    },
+    "postgresPasswordSecretRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$",
+          "description": "Existing kubernetes.io/basic-auth Secret containing username and password keys."
+        }
+      }
+    },
+    "postgresRoleEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_$-]*$",
+          "description": "PostgreSQL role name; defaults to the map key when omitted. Reserved PostgreSQL and CloudNativePG names are rejected at render time."
+        },
+        "login": {
+          "type": "boolean",
+          "description": "Whether the role may log in. Defaults to true at render time."
+        },
+        "createdb": {
+          "type": "boolean",
+          "description": "Whether the role may create databases. Defaults to false."
+        },
+        "superuser": {
+          "type": "boolean",
+          "enum": [
+            false
+          ],
+          "description": "Must be false; managed roles cannot be PostgreSQL superusers."
+        },
+        "inRoles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_$-]*$"
+          },
+          "description": "Existing roles to grant membership in. Entries must reference another declared role or a predefined pg_* role."
+        },
+        "connectionLimit": {
+          "type": "integer",
+          "minimum": -1,
+          "description": "Maximum concurrent connections for the role; -1 means unlimited."
+        },
+        "ensure": {
+          "type": "string",
+          "enum": [
+            "present",
+            "absent"
+          ],
+          "description": "Whether the Cluster managed-role entry ensures the role is present or absent."
+        },
+        "passwordSecret": {
+          "$ref": "#/$defs/postgresPasswordSecretRef"
         }
       }
     }
