@@ -1,0 +1,578 @@
+suite: schema registry service binding (Knative)
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  kafka.schemaRegistry.enabled: true
+  kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: does not inject env when the service has no binding
+    asserts:
+      - isNull:
+          path: spec.template.spec.containers[0].env
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - isNull:
+          path: spec.template.spec.containers[0].envFrom
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: binds to the chart-managed ConfigMap with default endpoint and compatibility env
+    set:
+      services.api.schemaRegistry: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: SCHEMA_REGISTRY_ENDPOINT
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: test-release-schema-registry-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: endpoint
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: SCHEMA_REGISTRY_COMPATIBILITY
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.name
+          value: test-release-schema-registry-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: compatibility
+      - notExists:
+          path: spec.template.spec.containers[0].env[2]
+
+  - it: renders configured auth and TLS Secret references via secretKeyRef without inline values
+    set:
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.auth.tokenKey: token
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+      kafka.schemaRegistry.tls.caCertKey: ca.crt
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.certKey: tls.crt
+      kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.keyKey: tls.key
+      services.api.schemaRegistry: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 6
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: SCHEMA_REGISTRY_TOKEN
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.name
+          value: schema-registry-auth
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.key
+          value: token
+      - notExists:
+          path: spec.template.spec.containers[0].env[2].value
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: SCHEMA_REGISTRY_CA_CERT
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.name
+          value: schema-registry-ca
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.key
+          value: ca.crt
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: SCHEMA_REGISTRY_CLIENT_CERT
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.name
+          value: schema-registry-client-tls
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.key
+          value: tls.crt
+      - equal:
+          path: spec.template.spec.containers[0].env[5].name
+          value: SCHEMA_REGISTRY_CLIENT_KEY
+      - equal:
+          path: spec.template.spec.containers[0].env[5].valueFrom.secretKeyRef.name
+          value: schema-registry-client-tls
+      - equal:
+          path: spec.template.spec.containers[0].env[5].valueFrom.secretKeyRef.key
+          value: tls.key
+      - notExists:
+          path: spec.template.spec.containers[0].env[6]
+
+  - it: omits auth refs when auth is disabled and TLS refs for unconfigured certificates
+    set:
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+      services.api.schemaRegistry: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: SCHEMA_REGISTRY_CA_CERT
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.name
+          value: schema-registry-ca
+
+  - it: honors custom envNames and skips empty targets
+    set:
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+      services.api.schemaRegistry:
+        envNames:
+          endpoint: SR_URL
+          compatibility: ""
+          token: SR_TOKEN
+          caCert: ""
+          clientCert: ""
+          clientKey: ""
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: SR_URL
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: endpoint
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: SR_TOKEN
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.secretKeyRef.name
+          value: schema-registry-auth
+
+  - it: accepts url and authToken envNames aliases
+    set:
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      services.api.schemaRegistry:
+        envNames:
+          url: SR_URL
+          compatibility: ""
+          authToken: SR_TOKEN
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: SR_URL
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: endpoint
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: SR_TOKEN
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.secretKeyRef.key
+          value: token
+
+  - it: prepends generated env and lets existing env entries win
+    set:
+      services.api.env:
+        - name: SCHEMA_REGISTRY_ENDPOINT
+          value: https://custom.example
+        - name: DERIVED_SCHEMA_REGISTRY
+          value: "$(SCHEMA_REGISTRY_ENDPOINT)/apis/registry/v3"
+      services.api.schemaRegistry: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: SCHEMA_REGISTRY_COMPATIBILITY
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: compatibility
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: SCHEMA_REGISTRY_ENDPOINT
+      - equal:
+          path: spec.template.spec.containers[0].env[1].value
+          value: https://custom.example
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: DERIVED_SCHEMA_REGISTRY
+
+  - it: renders envFrom Secret refs and ConfigMap ref without duplicates
+    set:
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+      kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+      kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+      services.api.envFrom:
+        - secretRef:
+            name: schema-registry-auth
+      services.api.schemaRegistry:
+        mode: envFrom
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].envFrom
+          count: 4
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].secretRef.name
+          value: schema-registry-auth
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
+          value: schema-registry-ca
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[2].secretRef.name
+          value: schema-registry-client-tls
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[3].configMapRef.name
+          value: test-release-schema-registry-connection
+      - isNull:
+          path: spec.template.spec.containers[0].env
+
+  - it: supports an explicit external ConfigMap while the chart-managed ConfigMap is disabled
+    set:
+      kafka.schemaRegistry.enabled: false
+      services.api.schemaRegistry:
+        configMapName: external-schema-registry-config
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: external-schema-registry-config
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: endpoint
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.name
+          value: external-schema-registry-config
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: compatibility
+
+  - it: supports explicit external ConfigMap with explicit auth and TLS references
+    set:
+      kafka.schemaRegistry.enabled: false
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: external-auth
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: external-ca
+      services.api.schemaRegistry:
+        configMapName: external-schema-registry-config
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 4
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: SCHEMA_REGISTRY_TOKEN
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.name
+          value: external-auth
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: SCHEMA_REGISTRY_CA_CERT
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.name
+          value: external-ca
+
+---
+suite: schema registry service binding (Deployment)
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  services.api.workload.type: Deployment
+  kafka.schemaRegistry.enabled: true
+  kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+  kafka.schemaRegistry.auth.enabled: true
+  kafka.schemaRegistry.auth.existingSecret.name: schema-registry-auth
+  kafka.schemaRegistry.tls.enabled: true
+  kafka.schemaRegistry.tls.caCertSecret: schema-registry-ca
+  kafka.schemaRegistry.tls.certSecret: schema-registry-client-tls
+  kafka.schemaRegistry.tls.keySecret: schema-registry-client-tls
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: injects metadata and Secret references into a Deployment
+    set:
+      services.api.schemaRegistry:
+        mode: env
+        envNames:
+          endpoint: SR_URL
+          compatibility: SR_COMPATIBILITY
+          token: SR_TOKEN
+          caCert: SR_CA
+          clientCert: ""
+          clientKey: ""
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 4
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: SR_URL
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: test-release-schema-registry-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: compatibility
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.name
+          value: schema-registry-auth
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.name
+          value: schema-registry-ca
+
+  - it: injects envFrom refs into a Deployment
+    set:
+      services.api.schemaRegistry:
+        mode: envFrom
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].secretRef.name
+          value: schema-registry-auth
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
+          value: schema-registry-ca
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[2].secretRef.name
+          value: schema-registry-client-tls
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[3].configMapRef.name
+          value: test-release-schema-registry-connection
+
+---
+suite: schema registry service binding validation
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  kafka.schemaRegistry.enabled: true
+  kafka.schemaRegistry.endpoint: https://schema-registry.example.svc.cluster.local:8443/apis/registry/v3
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: fails when configMapName is empty and schema registry is disabled
+    set:
+      kafka.schemaRegistry.enabled: false
+      services.api.schemaRegistry: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.configMapName is empty but kafka.schemaRegistry.enabled is false — set configMapName to reference an existing Schema Registry connection ConfigMap or enable kafka.schemaRegistry"
+
+  - it: fails for an invalid ConfigMap name
+    set:
+      services.api.schemaRegistry:
+        configMapName: Bad_ConfigMap
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.configMapName must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_ConfigMap)"
+
+  - it: fails for an invalid mode
+    set:
+      services.api.schemaRegistry:
+        mode: volume
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.mode must be one of envFrom, env (got volume)"
+
+  - it: fails for an invalid environment variable name
+    set:
+      services.api.schemaRegistry:
+        envNames:
+          endpoint: "SR-URL"
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames.endpoint must be a valid environment variable name (got SR-URL)"
+
+  - it: fails for duplicate environment variable targets
+    set:
+      services.api.schemaRegistry:
+        envNames:
+          endpoint: SAME_NAME
+          compatibility: SAME_NAME
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames contains duplicate target SAME_NAME"
+
+  - it: fails when all env targets are skipped in env mode
+    set:
+      services.api.schemaRegistry:
+        mode: env
+        envNames:
+          endpoint: ""
+          compatibility: ""
+          token: ""
+          caCert: ""
+          clientCert: ""
+          clientKey: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames must set at least one variable name when mode=env"
+
+  - it: rejects unknown binding fields and inline credentials
+    set:
+      services.api.schemaRegistry:
+        token: inline-token
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.token is not a supported field (allowed: mode, configMapName, envNames) — inline credentials are not supported; configure kafka.schemaRegistry auth/TLS Secret references"
+
+  - it: rejects unknown envNames fields
+    set:
+      services.api.schemaRegistry:
+        envNames:
+          password: PASSWORD
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames.password is not a supported field (allowed: endpoint, compatibility, token, caCert, clientCert, clientKey)"
+
+  - it: fails when the binding is not a map
+    set:
+      services.api.schemaRegistry: bad
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry must be a map (got bad)"
+
+  - it: fails when envNames is not a map
+    set:
+      services.api.schemaRegistry.envNames: bad
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames must be a map (got bad)"
+
+  - it: fails when token is requested but auth is disabled
+    set:
+      services.api.schemaRegistry:
+        envNames:
+          token: SCHEMA_REGISTRY_TOKEN
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames.token is set but kafka.schemaRegistry.auth.enabled is false — enable auth and reference an existing Secret, or set envNames.token to \"\" to skip it"
+
+  - it: fails when token is requested but the auth Secret name is empty
+    set:
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: ""
+      services.api.schemaRegistry:
+        envNames:
+          token: SCHEMA_REGISTRY_TOKEN
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames.token is set but kafka.schemaRegistry.auth.existingSecret.name is empty — configure an auth Secret or set envNames.token to \"\" to skip it"
+
+  - it: fails when caCert is requested but TLS is disabled
+    set:
+      services.api.schemaRegistry:
+        envNames:
+          caCert: SCHEMA_REGISTRY_CA_CERT
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames.caCert is set but kafka.schemaRegistry.tls.enabled is false — enable TLS or set envNames.caCert to \"\" to skip it"
+
+  - it: fails when caCert is requested but no CA Secret is configured
+    set:
+      kafka.schemaRegistry.tls.enabled: true
+      services.api.schemaRegistry:
+        envNames:
+          caCert: SCHEMA_REGISTRY_CA_CERT
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames.caCert is set but kafka.schemaRegistry.tls.caCertSecret is empty — configure a CA certificate Secret or set envNames.caCert to \"\" to skip it"
+
+  - it: fails when clientCert is requested but no client certificate Secret is configured
+    set:
+      kafka.schemaRegistry.tls.enabled: true
+      services.api.schemaRegistry:
+        envNames:
+          clientCert: SCHEMA_REGISTRY_CLIENT_CERT
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames.clientCert is set but kafka.schemaRegistry.tls.certSecret is empty — configure a client certificate/key pair or set envNames.clientCert to \"\" to skip it"
+
+  - it: fails when clientKey is requested but no client key Secret is configured
+    set:
+      kafka.schemaRegistry.tls.enabled: true
+      services.api.schemaRegistry:
+        envNames:
+          clientKey: SCHEMA_REGISTRY_CLIENT_KEY
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.schemaRegistry.envNames.clientKey is set but kafka.schemaRegistry.tls.keySecret is empty — configure a client certificate/key pair or set envNames.clientKey to \"\" to skip it"
+
+  - it: validates auth Secret names when the chart-managed ConfigMap is disabled
+    set:
+      kafka.schemaRegistry.enabled: false
+      kafka.schemaRegistry.auth.enabled: true
+      kafka.schemaRegistry.auth.existingSecret.name: Bad_Secret
+      services.api.schemaRegistry:
+        configMapName: external-schema-registry-config
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.auth.existingSecret.name must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_Secret)"
+
+  - it: validates TLS Secret keys when the chart-managed ConfigMap is disabled
+    set:
+      kafka.schemaRegistry.enabled: false
+      kafka.schemaRegistry.tls.enabled: true
+      kafka.schemaRegistry.tls.caCertSecret: external-ca
+      kafka.schemaRegistry.tls.caCertKey: bad/ca
+      services.api.schemaRegistry:
+        configMapName: external-schema-registry-config
+    asserts:
+      - failedTemplate:
+          errorMessage: "kafka.schemaRegistry.tls.caCertKey must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got bad/ca)"

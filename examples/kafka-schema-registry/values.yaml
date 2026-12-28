@@ -3,6 +3,15 @@ services:
     image:
       repository: ghcr.io/example-org/schema-registry-client
       tag: "v1.0.0"
+    schemaRegistry:
+      mode: env
+      envNames:
+        endpoint: SCHEMA_REGISTRY_ENDPOINT
+        compatibility: SCHEMA_REGISTRY_COMPATIBILITY
+        token: SCHEMA_REGISTRY_TOKEN
+        caCert: SCHEMA_REGISTRY_CA_CERT
+        clientCert: SCHEMA_REGISTRY_CLIENT_CERT
+        clientKey: SCHEMA_REGISTRY_CLIENT_KEY
 
 # Phase 1: point at an external/existing schema registry (for example Apicurio
 # Registry or Redpanda's built-in schema registry). The chart renders only the

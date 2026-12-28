@@ -1143,6 +1143,75 @@
         }
       }
     },
+    "schemaRegistryServiceBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "envFrom",
+            "env"
+          ],
+          "default": "env"
+        },
+        "configMapName": {
+          "type": "string"
+        },
+        "envNames": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "endpoint": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string",
+              "description": "Alias for endpoint."
+            },
+            "compatibility": {
+              "type": "string"
+            },
+            "token": {
+              "type": "string"
+            },
+            "authToken": {
+              "type": "string",
+              "description": "Alias for token."
+            },
+            "caCert": {
+              "type": "string"
+            },
+            "tlsCaCert": {
+              "type": "string",
+              "description": "Alias for caCert."
+            },
+            "clientCert": {
+              "type": "string"
+            },
+            "cert": {
+              "type": "string",
+              "description": "Alias for clientCert."
+            },
+            "tlsCert": {
+              "type": "string",
+              "description": "Alias for clientCert."
+            },
+            "clientKey": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "description": "Alias for clientKey."
+            },
+            "tlsKey": {
+              "type": "string",
+              "description": "Alias for clientKey."
+            }
+          }
+        }
+      }
+    },
     "objectBucketEnvNames": {
       "type": "object",
       "additionalProperties": false,
@@ -1625,6 +1694,9 @@
           "additionalProperties": {
             "$ref": "#/$defs/objectBucketBinding"
           }
+        },
+        "schemaRegistry": {
+          "$ref": "#/$defs/schemaRegistryServiceBinding"
         },
         "securityContext": {
           "type": "object",
