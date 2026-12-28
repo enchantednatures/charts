@@ -10,6 +10,7 @@ merged. We must apply defaults explicitly before rendering.
   {{/* Validate shapes before defaults are merged so non-map values are not
        silently replaced or allowed to fail with cryptic template errors. */}}
   {{- include "ksvc.validate.kafkaSchemaRegistryShapes" . -}}
+  {{- include "ksvc.validate.servicePostgresShapes" . -}}
 
   {{/* ============================================================ */}}
   {{/* Apply defaults for values not provided by the consumer       */}}
@@ -82,6 +83,10 @@ merged. We must apply defaults explicitly before rendering.
     {{- if and .Values.postgres.pooler .Values.postgres.pooler.enabled }}
 ---
   {{- include "ksvc.class.cnpgPooler" . | nindent 0 }}
+    {{- end }}
+    {{- if include "ksvc.hasPostgresBinding" . }}
+---
+  {{- include "ksvc.class.postgresConnectionMap" . | nindent 0 }}
     {{- end }}
     {{- if and .Values.postgres.backup .Values.postgres.backup.enabled }}
 ---
@@ -393,6 +398,179 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
             {{- end -}}
           {{- end -}}
           {{- $_ := set $merged "env" $env -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{/* Expose chart-managed PostgreSQL metadata and CNPG credentials. */}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "postgres") -}}
+      {{- $rawPgBinding := index $svc "postgres" -}}
+      {{- if kindIs "map" $rawPgBinding -}}
+        {{- $pgTop := $.Values.postgres | default dict -}}
+        {{- $pgPoolerRaw := $pgTop.pooler | default dict -}}
+        {{- $pgPoolerType := $pgPoolerRaw.type | default "rw" -}}
+        {{- $pgCertRaw := $pgTop.certManager | default dict -}}
+        {{- $pgCertEnabled := $pgCertRaw.enabled | default false -}}
+        {{- $bindingDefaults := dict
+          "mode" "env"
+          "type" $pgPoolerType
+          "configMapName" ""
+          "secretName" ""
+          "envNames" (dict
+            "host" "PGHOST"
+            "port" "PGPORT"
+            "database" "PGDATABASE"
+            "url" ""
+            "user" "PGUSER"
+            "password" "PGPASSWORD"
+            "sslMode" "PGSSLMODE"
+            "sslRootCert" "PGSSLROOTCERT"
+          )
+          "tls" (dict
+            "enabled" $pgCertEnabled
+            "sslMode" ""
+            "caSecretName" ""
+            "caSecretKey" "ca.crt"
+          )
+        -}}
+        {{- $binding := mustMergeOverwrite (deepCopy $bindingDefaults) (deepCopy $rawPgBinding) -}}
+        {{- $bindingTls := $binding.tls | default dict -}}
+        {{- if not (kindIs "map" $bindingTls) -}}{{- $bindingTls = dict -}}{{- end -}}
+        {{- $tlsEnabled := $bindingTls.enabled -}}
+        {{- $caSecretName := $bindingTls.caSecretName | default "" | toString -}}
+        {{- if and $tlsEnabled (not $caSecretName) $pgCertEnabled -}}
+          {{- $caSecretName = include "ksvc.postgresServerTLSSecret" $ -}}
+          {{- $_ := set $bindingTls "caSecretName" $caSecretName -}}
+        {{- end -}}
+        {{- $caSecretKey := $bindingTls.caSecretKey | default "ca.crt" | toString -}}
+        {{- $_ := set $bindingTls "caSecretKey" $caSecretKey -}}
+        {{- $effectiveSslMode := $bindingTls.sslMode | default "" | toString -}}
+        {{- if not $effectiveSslMode -}}
+          {{- if $tlsEnabled -}}
+            {{- if $caSecretName -}}{{- $effectiveSslMode = "verify-full" -}}{{- else -}}{{- $effectiveSslMode = "require" -}}{{- end -}}
+          {{- else -}}
+            {{- $effectiveSslMode = "disable" -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $_ := set $bindingTls "sslMode" $effectiveSslMode -}}
+        {{- $_ := set $binding "tls" $bindingTls -}}
+        {{- $_ := set $merged "postgres" $binding -}}
+        {{- $configMapName := $binding.configMapName | default "" | toString -}}
+        {{- if not $configMapName -}}{{- $configMapName = include "ksvc.postgresConnectionName" $ -}}{{- end -}}
+        {{- $secretName := $binding.secretName | default "" | toString -}}
+        {{- if not $secretName -}}{{- $secretName = printf "%s-app" (include "ksvc.postgresName" $) -}}{{- end -}}
+        {{- $mode := $binding.mode | default "env" | toString -}}
+        {{- $defaultSslMode := include "ksvc.postgresConnectionSslMode" $ -}}
+        {{- $host := include "ksvc.postgresPoolerHost" $ -}}
+        {{- $port := "5432" -}}
+        {{- $database := "app" -}}
+        {{- $env := $merged.env | default list -}}
+        {{- $existingEnv := dict -}}
+        {{- range $entry := $env -}}
+          {{- if and (kindIs "map" $entry) (hasKey $entry "name") -}}
+            {{- $_ := set $existingEnv (toString (index $entry "name")) true -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $envNames := $binding.envNames | default dict -}}
+        {{- $extraEnv := list -}}
+        {{- if eq $mode "env" -}}
+          {{- $target := toString (index $envNames "host" | default "") -}}
+          {{- if and $target (not (hasKey $existingEnv $target)) -}}
+            {{- $extraEnv = append $extraEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" "PGHOST"))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "port" | default "") -}}
+          {{- if and $target (not (hasKey $existingEnv $target)) -}}
+            {{- $extraEnv = append $extraEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" "PGPORT"))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "database" | default "") -}}
+          {{- if and $target (not (hasKey $existingEnv $target)) -}}
+            {{- $extraEnv = append $extraEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" "PGDATABASE"))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "url" | default "") -}}
+          {{- if and $target (not (hasKey $existingEnv $target)) -}}
+            {{- if ne $effectiveSslMode $defaultSslMode -}}
+              {{- $extraEnv = append $extraEnv (dict "name" $target "value" (printf "postgresql://%s:%s/%s?sslmode=%s" $host $port $database $effectiveSslMode)) -}}
+            {{- else -}}
+              {{- $extraEnv = append $extraEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" "DATABASE_URL"))) -}}
+            {{- end -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "sslMode" | default "") -}}
+          {{- if and $target (not (hasKey $existingEnv $target)) -}}
+            {{- if ne $effectiveSslMode $defaultSslMode -}}
+              {{- $extraEnv = append $extraEnv (dict "name" $target "value" $effectiveSslMode) -}}
+            {{- else -}}
+              {{- $extraEnv = append $extraEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" "PGSSLMODE"))) -}}
+            {{- end -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "user" | default "") -}}
+          {{- if and $target (not (hasKey $existingEnv $target)) -}}
+            {{- $extraEnv = append $extraEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $secretName "key" "username"))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "password" | default "") -}}
+          {{- if and $target (not (hasKey $existingEnv $target)) -}}
+            {{- $extraEnv = append $extraEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $secretName "key" "password"))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "sslRootCert" | default "") -}}
+          {{- if and $target $tlsEnabled $caSecretName (not (hasKey $existingEnv $target)) -}}
+            {{- $extraEnv = append $extraEnv (dict "name" $target "value" "/etc/ssl/postgres/ca.crt") -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+        {{- else if eq $mode "envFrom" -}}
+          {{- $envFrom := $merged.envFrom | default list -}}
+          {{- $hasSecretRef := false -}}
+          {{- $hasConfigMapRef := false -}}
+          {{- range $source := $envFrom -}}
+            {{- if and (kindIs "map" $source) (hasKey $source "secretRef") -}}
+              {{- $ref := index $source "secretRef" -}}
+              {{- if and (kindIs "map" $ref) (eq (toString (index $ref "name" | default "")) $secretName) -}}
+                {{- $hasSecretRef = true -}}
+              {{- end -}}
+            {{- end -}}
+            {{- if and (kindIs "map" $source) (hasKey $source "configMapRef") -}}
+              {{- $ref := index $source "configMapRef" -}}
+              {{- if and (kindIs "map" $ref) (eq (toString (index $ref "name" | default "")) $configMapName) -}}
+                {{- $hasConfigMapRef = true -}}
+              {{- end -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if not $hasSecretRef -}}
+            {{- $envFrom = append $envFrom (dict "secretRef" (dict "name" $secretName)) -}}
+          {{- end -}}
+          {{- if not $hasConfigMapRef -}}
+            {{- $envFrom = append $envFrom (dict "configMapRef" (dict "name" $configMapName)) -}}
+          {{- end -}}
+          {{- $_ := set $merged "envFrom" $envFrom -}}
+          {{- if and (ne $effectiveSslMode $defaultSslMode) (not (hasKey $existingEnv "PGSSLMODE")) -}}
+            {{- $extraEnv = append $extraEnv (dict "name" "PGSSLMODE" "value" $effectiveSslMode) -}}
+            {{- $_ := set $existingEnv "PGSSLMODE" true -}}
+          {{- end -}}
+          {{- if and (ne $effectiveSslMode $defaultSslMode) (not (hasKey $existingEnv "DATABASE_URL")) -}}
+            {{- $extraEnv = append $extraEnv (dict "name" "DATABASE_URL" "value" (printf "postgresql://%s:%s/%s?sslmode=%s" $host $port $database $effectiveSslMode)) -}}
+            {{- $_ := set $existingEnv "DATABASE_URL" true -}}
+          {{- end -}}
+          {{- $target := toString (index $envNames "sslRootCert" | default "") -}}
+          {{- if and $target $tlsEnabled $caSecretName (not (hasKey $existingEnv $target)) -}}
+            {{- $extraEnv = append $extraEnv (dict "name" $target "value" "/etc/ssl/postgres/ca.crt") -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+        {{- end -}}
+        {{- if $extraEnv -}}
+          {{- $mergedEnv := concat $extraEnv $env -}}
+          {{- $_ := set $merged "env" $mergedEnv -}}
+        {{- end -}}
+        {{- if and $tlsEnabled $caSecretName -}}
+          {{- $volumes := $merged.volumes | default list -}}
+          {{- $volumeMounts := $merged.volumeMounts | default list -}}
+          {{- $caVolume := dict "name" "postgres-ca" "secret" (dict "secretName" $caSecretName "items" (list (dict "key" $caSecretKey "path" "ca.crt"))) -}}
+          {{- $caMount := dict "name" "postgres-ca" "mountPath" "/etc/ssl/postgres" "readOnly" true -}}
+          {{- $_ := set $merged "volumes" (append $volumes $caVolume) -}}
+          {{- $_ := set $merged "volumeMounts" (append $volumeMounts $caMount) -}}
         {{- end -}}
       {{- end -}}
     {{- end -}}

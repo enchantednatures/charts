@@ -1626,6 +1626,9 @@
             "$ref": "#/$defs/objectBucketBinding"
           }
         },
+        "postgres": {
+          "$ref": "#/$defs/postgresBinding"
+        },
         "securityContext": {
           "type": "object",
           "additionalProperties": false,
@@ -2364,6 +2367,96 @@
         },
         "resources": {
           "$ref": "#/$defs/resources"
+        }
+      }
+    },
+    "postgresBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "envFrom",
+            "env"
+          ],
+          "default": "env"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "rw",
+            "ro"
+          ]
+        },
+        "configMapName": {
+          "type": "string"
+        },
+        "secretName": {
+          "type": "string"
+        },
+        "envNames": {
+          "$ref": "#/$defs/postgresEnvNames"
+        },
+        "tls": {
+          "$ref": "#/$defs/postgresTls"
+        }
+      }
+    },
+    "postgresEnvNames": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "string"
+        },
+        "database": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "sslMode": {
+          "type": "string"
+        },
+        "sslRootCert": {
+          "type": "string"
+        }
+      }
+    },
+    "postgresTls": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "sslMode": {
+          "type": "string",
+          "enum": [
+            "",
+            "disable",
+            "allow",
+            "prefer",
+            "require",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "caSecretName": {
+          "type": "string"
+        },
+        "caSecretKey": {
+          "type": "string"
         }
       }
     }

@@ -215,6 +215,58 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- printf "%s-postgres" (include "ksvc.fullname" .) }}
 {{- end }}
 
+{{/*
+ksvc.postgresConnectionName — Non-secret PostgreSQL connection metadata
+ConfigMap rendered when a service binds to the chart-managed database.
+*/}}
+{{- define "ksvc.postgresConnectionName" -}}
+{{- $base := include "ksvc.fullname" . | replace "_" "-" | trunc 43 | trimSuffix "-" -}}
+{{- printf "%s-postgres-connection" $base }}
+{{- end }}
+
+{{/*
+ksvc.postgresPoolerHost — In-cluster DNS name of the CloudNativePG Pooler
+service created by the chart.
+*/}}
+{{- define "ksvc.postgresPoolerHost" -}}
+{{- $pgName := include "ksvc.postgresName" . -}}
+{{- $ns := .Release.Namespace | default "default" -}}
+{{- $domain := include "ksvc.clusterDomain" . -}}
+{{- printf "%s-pooler.%s.svc.%s" $pgName $ns $domain }}
+{{- end }}
+
+{{/*
+ksvc.postgresConnectionSslMode — Default libpq sslmode advertised by the
+chart-managed connection ConfigMap. cert-manager TLS enables full
+verification against the chart-rendered CA; otherwise TLS is disabled.
+*/}}
+{{- define "ksvc.postgresConnectionSslMode" -}}
+{{- $pg := .Values.postgres | default dict -}}
+{{- $cm := $pg.certManager | default dict -}}
+{{- if $cm.enabled -}}
+verify-full
+{{- else -}}
+disable
+{{- end }}
+{{- end }}
+
+{{/*
+ksvc.hasPostgresBinding — "true" when any service opts into the PostgreSQL
+connection binding.
+*/}}
+{{- define "ksvc.hasPostgresBinding" -}}
+{{- $found := false -}}
+{{- $services := .Values.services | default dict -}}
+{{- if kindIs "map" $services -}}
+  {{- range $key, $svc := $services -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "postgres") -}}
+      {{- if kindIs "map" (index $svc "postgres") -}}{{- $found = true -}}{{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if $found -}}true{{- end -}}
+{{- end }}
+
 {{- define "ksvc.dragonflyName" -}}
 {{- printf "%s-dragonfly" (include "ksvc.fullname" .) }}
 {{- end }}

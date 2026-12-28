@@ -19,10 +19,10 @@ Consumer Chart
               ├── Validators (sink refs, required fields)
               ├── Per-service loop (services map)
               │     ├── Knative Service (default)
-              │     │     ├── Object-bucket env/envFrom binding (opt-in)
+              │     │     ├── Object-bucket and PostgreSQL env/envFrom bindings (opt-in)
               │     │     └── Flagger Canary (opt-in)
               │     └── Deployment workload (workload.type: Deployment, opt-in)
-              │           ├── apps/v1 Deployment (object-bucket binding, opt-in)
+              │           ├── apps/v1 Deployment (object-bucket and PostgreSQL bindings, opt-in)
               │           ├── core/v1 Service
               │           └── PodDisruptionBudget (opt-in)
               ├── Kafka Broker (kafka.broker.enabled, opt-in)
@@ -42,6 +42,7 @@ Consumer Chart
                     ├── CephBucketTopic + CephBucketNotification (per enabled event, opt-in)
                     ├── KafkaTopic/Topic for bucket notifications and publish topics (managed Kafka, opt-in)
                     ├── CNPG Cluster, Pooler, Backup, ObjectStore, PodMonitor, Alerts
+                    ├── Postgres connection ConfigMap (opt-in service binding)
                     ├── Dragonfly
                     └── Gravitino Deployment, Service, ConfigMaps, optional PDB (lakehouse.gravitino.enabled, opt-in)
 ```
@@ -64,6 +65,7 @@ Consumer Chart
 | Trigger DLQ Service | `<release>-<trigger-key>-trigger-dlq` (per trigger with `dlq.enabled: true`) |
 | PingSource | `<release>-<source-key>-ping-source` (per `pingsources` entry) |
 | CNPG Cluster | `<release>` (global) |
+| Postgres connection ConfigMap (opt-in) | `<release>-postgres-connection` |
 | Dragonfly | `<release>` (global) |
 | Gravitino Deployment / Service / PDB (opt-in) | `<release>-gravitino` (global) |
 | Gravitino server ConfigMap (opt-in) | `<release>-gravitino-config` |
@@ -90,7 +92,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
     ```yaml
     dependencies:
       - name: ksvc
-        version: 2.7.0
+        version: 2.8.0
         repository: oci://ghcr.io/enchantednatures/charts
     ```
 
@@ -128,6 +130,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
 | **Schema Registry (opt-in)** | Connection ConfigMap (when `kafka.schemaRegistry.enabled: true`; external registry references only) | Global |
 | **PingSource** | PingSource (per entry in `pingsources`) | Per-source |
 | **PostgreSQL** | Cluster, Pooler, ObjectStore, ScheduledBackup, PodMonitor, PrometheusRule | Global |
+| **Postgres connection binding (opt-in)** | Connection ConfigMap + env/envFrom entries and optional CA Secret mount on the referenced Knative Service or Deployment | Per-service |
 | **DragonflyDB** | Dragonfly | Global |
 | **Gravitino/Iceberg (opt-in)** | Deployment, Service, server ConfigMap, connection ConfigMap, optional PodDisruptionBudget | Global |
 | **Object Buckets (opt-in)** | ObjectBucketClaim (per entry in `objectBuckets`) | Global |
@@ -146,6 +149,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 | Services (Knative workload) | Stable | Follows the versioning policy. |
 | Deployment workload (`workload.type: Deployment`) | Stable | Follows the versioning policy. |
 | PostgreSQL (CloudNativePG) | Stable | Follows the versioning policy. |
+| Postgres service binding (`services.<key>.postgres`) | Stable | Follows the versioning policy. |
 | Dragonfly | Stable | Follows the versioning policy. |
 | Lakehouse Gravitino (`lakehouse.gravitino`) | Experimental | First cut: external JDBC metastore/catalog only, no Iceberg REST auth wiring or service binding yet. |
 | Flagger canary | Stable | Follows the versioning policy. |
@@ -164,7 +168,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 
 > **Schema validation note:** Helm does **not** validate a library chart's `values.schema.json` against consumer values passed through the loader — the schema above `ksvc`'s own install only. Render-time checks enforced by `_validators.tpl` (required fields, cross-references, cert-manager issuers) are the true enforcement; CI validates example values against this schema. If a "required" check matters, also rely on the validator behavior.
 >
-> Scaling and replica/instance counts are also enforced at render time by `_validators.tpl`: service scaling (`minScale`, `maxScale`, `target`, `containerConcurrency`, `timeoutSeconds`), postgres instances (1–16), pooler instances (≥ 1), Dragonfly replicas (1–16), and Gravitino replicas (1–16), ports, probes, PDB bounds, required JDBC URLs/Secret refs, and the `objectBuckets` warehouse reference. The Dragonfly PDB rules are checked too: `minAvailable` and `maxUnavailable` are mutually exclusive (setting both non-zero now fails rendering) and `minAvailable` must be `<= replicas`. The Gravitino PDB follows the same mutual-exclusion rule and requires exactly one bound when enabled.
+> Scaling and replica/instance counts are also enforced at render time by `_validators.tpl`: service scaling (`minScale`, `maxScale`, `target`, `containerConcurrency`, `timeoutSeconds`), postgres instances (1–16), pooler instances (≥ 1), Dragonfly replicas (1–16), and Gravitino replicas (1–16), ports, probes, PDB bounds, required JDBC URLs/Secret refs, and the `objectBuckets` warehouse reference. The Dragonfly PDB rules are checked too: `minAvailable` and `maxUnavailable` are mutually exclusive (setting both non-zero now fails rendering) and `minAvailable` must be `<= replicas`. The Gravitino PDB follows the same mutual-exclusion rule and requires exactly one bound when enabled. Postgres service bindings require `postgres.enabled` and a matching `postgres.pooler.enabled`/`postgres.pooler.type`, and reject invalid ConfigMap/Secret/env names, duplicate targets, malformed shapes, unknown fields, and inline credentials.
 
 The table below is generated from [`values.yaml`](values.yaml) by
 [helm-docs](https://github.com/norwoodj/helm-docs) — do not edit it by hand,
@@ -418,6 +422,7 @@ sections following the table.
 | services.api.podDisruptionBudget.maxUnavailable | int | `0` | Maximum unavailable pods (integer or percent string). |
 | services.api.podDisruptionBudget.minAvailable | int | `0` | Minimum available pods (integer or percent string). |
 | services.api.port | int | `8080` | Container port for the service. In Deployment mode it is also the Deployment container port and the core Service `targetPort`. |
+| services.api.postgres | object | `{}` | PostgreSQL (CloudNativePG) connection binding for this service. Opt-in. Requires `postgres.enabled: true` and `postgres.pooler.enabled: true`; `type` selects the pooler endpoint (`rw` or `ro`, default matches `postgres.pooler.type`) and must match the configured pooler type. Non-secret metadata comes from the chart-managed ConfigMap `<release>-postgres-connection` (`PGHOST`, `PGPORT`, `PGDATABASE`, `PGSSLMODE`, and `DATABASE_URL`); credentials are referenced only via `secretKeyRef` from the CNPG-generated `<cluster>-app` Secret. Supported keys:   mode: env (default) injects individual variables named by `envNames`;         envFrom injects the connection ConfigMap and app Secret refs.   type: rw or ro. Defaults to `postgres.pooler.type`.   configMapName / secretName: override the chart-managed connection         ConfigMap or CNPG app Secret names (must already exist).   envNames: target environment variables for `host`, `port`, `database`,         `url` (optional DATABASE_URL; empty skips), `user`, `password`,         `sslMode`, and `sslRootCert`. Set a target to "" to skip it.         Defaults: PGHOST, PGPORT, PGDATABASE, "" (DATABASE_URL opt-in),         PGUSER, PGPASSWORD, PGSSLMODE, PGSSLROOTCERT.   tls: `enabled` (defaults to `postgres.certManager.enabled`),         `sslMode` (defaults to verify-full with a CA secret, require         without, or disable when TLS is off), `caSecretName` (defaults to         the chart server TLS Secret when cert-manager is enabled), and         `caSecretKey` (default `ca.crt`). When TLS is enabled with a CA,         the Secret is mounted read-only at `/etc/ssl/postgres`. Generated variables are placed before existing `env` entries so dependent `$(VAR)` references expand; existing `env` entries with the same target name win. Example:   postgres:     mode: env     type: rw     envNames:       host: PGHOST       port: PGPORT       database: PGDATABASE       url: DATABASE_URL       user: PGUSER       password: PGPASSWORD |
 | services.api.probes.liveness | object | see `values.yaml` | Liveness probe configuration (`httpGet`). |
 | services.api.probes.readiness | object | see `values.yaml` | Readiness probe configuration (`httpGet`). |
 | services.api.resources | object | `100m`/`64Mi` requests, `500m`/`256Mi` limits (see `values.yaml`) | Container CPU/memory requests and limits. |
@@ -1251,6 +1256,46 @@ postgres:
 
 The chart labels are always applied; entries under `labels` are merged over them.
 
+## Binding services to PostgreSQL
+
+Bind a Knative Service or Deployment to the chart-managed CloudNativePG pooler with `services.<key>.postgres`:
+
+```yaml
+services:
+  api:
+    postgres:
+      # env (default) injects named variables; envFrom injects ConfigMap/Secret refs.
+      mode: env
+      # Select the pooler endpoint: rw (default) or ro. Must match postgres.pooler.type.
+      type: rw
+      # Optional overrides for the chart-managed ConfigMap and CNPG app Secret.
+      configMapName: ""
+      secretName: ""
+      envNames:
+        host: PGHOST
+        port: PGPORT
+        database: PGDATABASE
+        url: DATABASE_URL        # optional; leave "" to skip
+        user: PGUSER
+        password: PGPASSWORD
+        sslMode: PGSSLMODE
+        sslRootCert: PGSSLROOTCERT
+      tls:
+        # Defaults to postgres.certManager.enabled.
+        enabled: false
+        # Defaults to verify-full with a CA secret, require without, or disable.
+        sslMode: ""
+        # Defaults to the chart server TLS Secret when cert-manager is enabled.
+        caSecretName: ""
+        caSecretKey: ca.crt
+```
+
+When at least one service binds, the chart renders `<release>-postgres-connection` containing only non-secret metadata: `PGHOST` (the pooler's in-cluster DNS name, derived from the release and `global.fullnameOverride`), `PGPORT` (`5432`), `PGDATABASE` (`app`), `PGSSLMODE`, and `DATABASE_URL` (a credential-free `postgresql://` URL). Credentials are never copied into values or the ConfigMap: `PGUSER` and `PGPASSWORD` are injected only via `secretKeyRef` from the CNPG-generated `<cluster>-app` Secret (`username` and `password` keys). Use `configMapName`/`secretName` to reference existing external objects instead; the names must be valid Kubernetes ConfigMap/Secret names.
+
+`mode: env` maps the metadata keys to `envNames` and injects `configMapKeyRef`/`secretKeyRef` entries. The defaults are `PGHOST`, `PGPORT`, `PGDATABASE`, `""` for the optional `DATABASE_URL`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE`, and `PGSSLROOTCERT`; set any target to `""` to skip that variable. `mode: envFrom` adds the app Secret and connection ConfigMap to `envFrom` (deduplicating existing refs). Generated variables are placed before existing `services.<key>.env` entries so dependent `$(VAR)` values expand; an existing `env` entry with the same target name wins and is not duplicated. The same behavior applies to Knative Services and Deployment workloads.
+
+The binding requires `postgres.enabled: true`, `postgres.pooler.enabled: true`, and a `type` matching `postgres.pooler.type` (defaulting to the configured pooler type). Set `postgres.pooler.type: ro` and `services.<key>.postgres.type: ro` for the read-only pooler; a mismatch fails rendering with an actionable message. With `postgres.certManager.enabled: true`, TLS defaults to `sslmode: verify-full`, the pooler DNS names are added to the server certificate, the chart server TLS Secret is mounted read-only at `/etc/ssl/postgres` (or `tls.caSecretName` when overridden), and `PGSSLROOTCERT` points to `/etc/ssl/postgres/ca.crt`. Override `tls.sslMode`, `tls.caSecretName`, or `tls.caSecretKey` per binding as needed. Inline credentials and unknown fields are rejected.
+
 ## Kyverno Admission Policies (Opt-In)
 
 The chart can render three Kyverno `NamespacedValidatingPolicy` resources that act as a defense-in-depth admission guardrail on top of the render-time validators above. They are disabled by default; enable them with:
@@ -1392,7 +1437,7 @@ The [examples/](../../../examples/) directory contains reference implementations
 
 *   **minimal** — Single Knative service with env vars and resource limits.
 *   **full-stack** — Multi-service deployment with PostgreSQL, Kafka, DragonflyDB, and Flagger.
-*   **postgres-only** — API service with CloudNativePG integration.
+*   **postgres-only** — API service with CloudNativePG integration and a service PostgreSQL binding.
 *   **kafka-consumer** — Consumer service with KafkaSource and DLQ.
 *   **kafka-broker** — Kafka Broker with filtered Triggers and a broker-sink KafkaSource.
 *   **kafka-source-net** — KafkaSource with TLS and SASL against an external Kafka cluster.

@@ -26,6 +26,16 @@ services:
             key: redis-url
       - name: APP__TELEMETRY__OTLP_ENDPOINT
         value: "http://otel-collector.observability.svc.cluster.local:4317"
+    postgres:
+      mode: env
+      type: rw
+      envNames:
+        host: PGHOST
+        port: PGPORT
+        database: PGDATABASE
+        url: DATABASE_URL
+        user: PGUSER
+        password: PGPASSWORD
 
 postgres:
   enabled: true

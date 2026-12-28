@@ -326,6 +326,131 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
   {{- end -}}
 
+  {{/* postgres service binding validation */}}
+  {{- range $svcKey, $svc := .Values.services -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "postgres") -}}
+      {{- $binding := index $svc "postgres" -}}
+      {{- $bindingPath := printf "services.%s.postgres" $svcKey -}}
+      {{- if not (kindIs "map" $binding) -}}
+        {{- fail (printf "%s must be a map (got %v)" $bindingPath $binding) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $binding "path" $bindingPath "allowed" (list "mode" "type" "configMapName" "secretName" "envNames" "tls")) -}}
+      {{- if not $.Values.postgres.enabled -}}
+        {{- fail (printf "%s requires postgres.enabled=true" $bindingPath) -}}
+      {{- end -}}
+      {{- if not $.Values.postgres.pooler.enabled -}}
+        {{- fail (printf "%s requires postgres.pooler.enabled=true" $bindingPath) -}}
+      {{- end -}}
+      {{- $mode := $binding.mode -}}
+      {{- if not (kindIs "string" $mode) -}}
+        {{- fail (printf "%s.mode must be one of envFrom, env (got %v)" $bindingPath $mode) -}}
+      {{- end -}}
+      {{- if not (has $mode (list "envFrom" "env")) -}}
+        {{- fail (printf "%s.mode must be one of envFrom, env (got %v)" $bindingPath $mode) -}}
+      {{- end -}}
+      {{- $endpointType := $binding.type -}}
+      {{- if not (kindIs "string" $endpointType) -}}
+        {{- fail (printf "%s.type must be one of rw, ro (got %v)" $bindingPath $endpointType) -}}
+      {{- end -}}
+      {{- if not (has $endpointType (list "rw" "ro")) -}}
+        {{- fail (printf "%s.type must be one of rw, ro (got %v)" $bindingPath $endpointType) -}}
+      {{- end -}}
+      {{- $poolerType := $.Values.postgres.pooler.type -}}
+      {{- if ne $endpointType $poolerType -}}
+        {{- fail (printf "%s.type=%s is not available: postgres.pooler.type is %s — set postgres.pooler.type=%s or bind type: %s" $bindingPath $endpointType $poolerType $endpointType $poolerType) -}}
+      {{- end -}}
+      {{- $configMapRaw := index $binding "configMapName" -}}
+      {{- if not (kindIs "string" $configMapRaw) -}}
+        {{- fail (printf "%s.configMapName must be a valid Kubernetes ConfigMap name (got %v)" $bindingPath $configMapRaw) -}}
+      {{- end -}}
+      {{- $configMapName := $configMapRaw | toString -}}
+      {{- if $configMapName -}}
+        {{- include "ksvc.validate.configMapName" (dict "value" $configMapName "path" (printf "%s.configMapName" $bindingPath)) -}}
+      {{- else -}}
+        {{- include "ksvc.validate.configMapName" (dict "value" (include "ksvc.postgresConnectionName" $) "path" (printf "%s.configMapName" $bindingPath)) -}}
+      {{- end -}}
+      {{- $secretRaw := index $binding "secretName" -}}
+      {{- if not (kindIs "string" $secretRaw) -}}
+        {{- fail (printf "%s.secretName must be a valid Kubernetes Secret name (got %v)" $bindingPath $secretRaw) -}}
+      {{- end -}}
+      {{- $secretName := $secretRaw | toString -}}
+      {{- if not $secretName -}}
+        {{- $secretName = printf "%s-app" (include "ksvc.postgresName" $) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.secretName" (dict "value" $secretName "path" (printf "%s.secretName" $bindingPath)) -}}
+      {{- $envNames := $binding.envNames | default dict -}}
+      {{- if not (kindIs "map" $envNames) -}}
+        {{- fail (printf "%s.envNames must be a map (got %v)" $bindingPath $envNames) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $envNames "path" (printf "%s.envNames" $bindingPath) "allowed" (list "host" "port" "database" "url" "user" "password" "sslMode" "sslRootCert")) -}}
+      {{- $seenTargets := dict -}}
+      {{- $targetCount := 0 -}}
+      {{- range $field := list "host" "port" "database" "url" "user" "password" "sslMode" "sslRootCert" -}}
+        {{- $targetRaw := index $envNames $field -}}
+        {{- if kindIs "invalid" $targetRaw -}}{{- $targetRaw = "" -}}{{- end -}}
+        {{- if not (kindIs "string" $targetRaw) -}}
+          {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field $targetRaw) -}}
+        {{- end -}}
+        {{- $target := $targetRaw | toString -}}
+        {{- if $target -}}
+          {{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $target) -}}
+            {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field $target) -}}
+          {{- end -}}
+          {{- if hasKey $seenTargets $target -}}
+            {{- fail (printf "%s.envNames contains duplicate target %s" $bindingPath $target) -}}
+          {{- end -}}
+          {{- $_ := set $seenTargets $target true -}}
+          {{- $targetCount = add $targetCount 1 -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if and (eq $mode "env") (eq $targetCount 0) -}}
+        {{- fail (printf "%s.envNames must set at least one variable name when mode=env" $bindingPath) -}}
+      {{- end -}}
+      {{- $tls := $binding.tls | default dict -}}
+      {{- if not (kindIs "map" $tls) -}}
+        {{- fail (printf "%s.tls must be a map (got %v)" $bindingPath $tls) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $tls "path" (printf "%s.tls" $bindingPath) "allowed" (list "enabled" "sslMode" "caSecretName" "caSecretKey")) -}}
+      {{- if not (kindIs "bool" $tls.enabled) -}}
+        {{- fail (printf "%s.tls.enabled must be a boolean (got %v)" $bindingPath $tls.enabled) -}}
+      {{- end -}}
+      {{- $sslMode := $tls.sslMode -}}
+      {{- if not (kindIs "string" $sslMode) -}}
+        {{- fail (printf "%s.tls.sslMode must be one of disable, allow, prefer, require, verify-ca, verify-full (got %v)" $bindingPath $sslMode) -}}
+      {{- end -}}
+      {{- if not (has $sslMode (list "disable" "allow" "prefer" "require" "verify-ca" "verify-full")) -}}
+        {{- fail (printf "%s.tls.sslMode must be one of disable, allow, prefer, require, verify-ca, verify-full (got %v)" $bindingPath $sslMode) -}}
+      {{- end -}}
+      {{- if and (not $tls.enabled) (ne $sslMode "disable") -}}
+        {{- fail (printf "%s.tls.sslMode=%s requires tls.enabled=true (or set tls.sslMode: disable)" $bindingPath $sslMode) -}}
+      {{- end -}}
+      {{- $caSecretRaw := index $tls "caSecretName" -}}
+      {{- if not (kindIs "string" $caSecretRaw) -}}
+        {{- fail (printf "%s.tls.caSecretName must be a valid Kubernetes Secret name (got %v)" $bindingPath $caSecretRaw) -}}
+      {{- end -}}
+      {{- $caSecretName := $caSecretRaw | toString -}}
+      {{- if $caSecretName -}}
+        {{- if not $tls.enabled -}}
+          {{- fail (printf "%s.tls.caSecretName requires tls.enabled=true" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $caSecretName "path" (printf "%s.tls.caSecretName" $bindingPath)) -}}
+        {{- if not (kindIs "string" $tls.caSecretKey) -}}
+          {{- fail (printf "%s.tls.caSecretKey must be a valid Secret key (got %v)" $bindingPath $tls.caSecretKey) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $tls.caSecretKey "path" (printf "%s.tls.caSecretKey" $bindingPath)) -}}
+      {{- end -}}
+      {{- if and $tls.enabled (not $caSecretName) (or (eq $sslMode "verify-ca") (eq $sslMode "verify-full")) -}}
+        {{- fail (printf "%s.tls.sslMode=%s requires tls.caSecretName" $bindingPath $sslMode) -}}
+      {{- end -}}
+      {{- if and $tls.enabled $caSecretName (ne $sslMode "disable") -}}
+        {{- if not (kindIs "string" $tls.caSecretKey) -}}
+          {{- fail (printf "%s.tls.caSecretKey must be a valid Secret key (got %v)" $bindingPath $tls.caSecretKey) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $tls.caSecretKey "path" (printf "%s.tls.caSecretKey" $bindingPath)) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+
   {{/* object bucket app binding validation */}}
   {{- range $svcKey, $svc := .Values.services -}}
     {{- $bindings := $svc.objectBuckets | default dict -}}
@@ -1194,6 +1319,17 @@ ksvc.validate.secretName — Validate a referenced Kubernetes Secret name
 {{- end }}
 
 {{/*
+ksvc.validate.configMapName — Validate a referenced Kubernetes ConfigMap name
+(DNS-1123 subdomain, each dot-separated label 1-63 characters, max 253 total).
+*/}}
+{{- define "ksvc.validate.configMapName" -}}
+{{- $v := .value | default "" | toString -}}
+{{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$" $v)) -}}
+  {{- fail (printf "%s must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got %v)" .path .value) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 ksvc.validate.secretKey — Validate a referenced Kubernetes Secret data key.
 */}}
 {{- define "ksvc.validate.secretKey" -}}
@@ -1284,3 +1420,29 @@ that the existing range checks (>= 0 / >= 1) keep producing their original messa
   {{- fail (printf "%s must be an integer (got %v)" .path $v) -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+ksvc.validate.servicePostgresShapes — Validate service postgres binding nesting
+shapes before defaults are merged. Consumer wrapper charts can bypass
+values.schema.json, so non-map values would otherwise fail with cryptic merge
+errors or be silently ignored.
+*/}}
+{{- define "ksvc.validate.servicePostgresShapes" -}}
+{{- $services := .Values.services -}}
+{{- if kindIs "map" $services -}}
+  {{- range $svcKey, $svc := $services -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "postgres") -}}
+      {{- $binding := index $svc "postgres" -}}
+      {{- if not (kindIs "map" $binding) -}}
+        {{- fail (printf "services.%s.postgres must be a map (got %v)" $svcKey $binding) -}}
+      {{- end -}}
+      {{- if and (hasKey $binding "envNames") (not (kindIs "map" (index $binding "envNames"))) -}}
+        {{- fail (printf "services.%s.postgres.envNames must be a map (got %v)" $svcKey (index $binding "envNames")) -}}
+      {{- end -}}
+      {{- if and (hasKey $binding "tls") (not (kindIs "map" (index $binding "tls"))) -}}
+        {{- fail (printf "services.%s.postgres.tls must be a map (got %v)" $svcKey (index $binding "tls")) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}

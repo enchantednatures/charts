@@ -301,6 +301,46 @@ services:
     #         secretAccessKey: S3_SECRET_ACCESS_KEY
     objectBuckets: {}
 
+    # -- PostgreSQL (CloudNativePG) connection binding for this service.
+    # Opt-in. Requires `postgres.enabled: true` and `postgres.pooler.enabled:
+    # true`; `type` selects the pooler endpoint (`rw` or `ro`, default matches
+    # `postgres.pooler.type`) and must match the configured pooler type.
+    # Non-secret metadata comes from the chart-managed ConfigMap
+    # `<release>-postgres-connection` (`PGHOST`, `PGPORT`, `PGDATABASE`,
+    # `PGSSLMODE`, and `DATABASE_URL`); credentials are referenced only via
+    # `secretKeyRef` from the CNPG-generated `<cluster>-app` Secret.
+    # Supported keys:
+    #   mode: env (default) injects individual variables named by `envNames`;
+    #         envFrom injects the connection ConfigMap and app Secret refs.
+    #   type: rw or ro. Defaults to `postgres.pooler.type`.
+    #   configMapName / secretName: override the chart-managed connection
+    #         ConfigMap or CNPG app Secret names (must already exist).
+    #   envNames: target environment variables for `host`, `port`, `database`,
+    #         `url` (optional DATABASE_URL; empty skips), `user`, `password`,
+    #         `sslMode`, and `sslRootCert`. Set a target to "" to skip it.
+    #         Defaults: PGHOST, PGPORT, PGDATABASE, "" (DATABASE_URL opt-in),
+    #         PGUSER, PGPASSWORD, PGSSLMODE, PGSSLROOTCERT.
+    #   tls: `enabled` (defaults to `postgres.certManager.enabled`),
+    #         `sslMode` (defaults to verify-full with a CA secret, require
+    #         without, or disable when TLS is off), `caSecretName` (defaults to
+    #         the chart server TLS Secret when cert-manager is enabled), and
+    #         `caSecretKey` (default `ca.crt`). When TLS is enabled with a CA,
+    #         the Secret is mounted read-only at `/etc/ssl/postgres`.
+    # Generated variables are placed before existing `env` entries so
+    # dependent `$(VAR)` references expand; existing `env` entries with the
+    # same target name win. Example:
+    #   postgres:
+    #     mode: env
+    #     type: rw
+    #     envNames:
+    #       host: PGHOST
+    #       port: PGPORT
+    #       database: PGDATABASE
+    #       url: DATABASE_URL
+    #       user: PGUSER
+    #       password: PGPASSWORD
+    postgres: {}
+
     # -- Container security context (non-root, read-only root fs, drops all
     # capabilities).
     # @default -- see `values.yaml`
