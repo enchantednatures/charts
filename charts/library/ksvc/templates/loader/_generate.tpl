@@ -10,6 +10,7 @@ merged. We must apply defaults explicitly before rendering.
   {{/* Validate shapes before defaults are merged so non-map values are not
        silently replaced or allowed to fail with cryptic template errors. */}}
   {{- include "ksvc.validate.kafkaSchemaRegistryShapes" . -}}
+  {{- include "ksvc.validate.serviceKafkaShapes" . -}}
 
   {{/* ============================================================ */}}
   {{/* Apply defaults for values not provided by the consumer       */}}
@@ -138,6 +139,21 @@ merged. We must apply defaults explicitly before rendering.
   {{/* ============================================================ */}}
 ---
   {{- include "ksvc.class.kafkaSchemaRegistryConfig" . | nindent 0 }}
+  {{- end }}
+
+  {{/* ============================================================ */}}
+  {{/* Kafka service binding connection ConfigMap + managed auth    */}}
+  {{/* ============================================================ */}}
+  {{- if include "ksvc.hasKafkaBinding" . }}
+    {{- $kafkaConnectionMaps := include "ksvc.kafkaBindingConnectionMaps" . | fromJsonArray }}
+    {{- range $cm := $kafkaConnectionMaps }}
+---
+  {{- include "ksvc.class.kafkaConnectionMap" (dict "root" $ "name" (index $cm "name") "data" (index $cm "data")) | nindent 0 }}
+    {{- end }}
+    {{- if include "ksvc.hasManagedKafkaBindingSasl" . }}
+---
+  {{- include "ksvc.class.kafkaBindingAuthSecret" . | nindent 0 }}
+    {{- end }}
   {{- end }}
 
   {{/* ============================================================ */}}
@@ -857,6 +873,168 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     {{- $_ := set $kafka.triggers $key $merged -}}
   {{- end }}
   {{- $_ := set .Values "kafka" $kafka -}}
+
+  {{/* --- kafka service binding env/volume/content injection --- */}}
+  {{- $servicesWithKafka := .Values.services -}}
+  {{- if kindIs "map" $servicesWithKafka -}}
+  {{- range $svcKey := keys $servicesWithKafka | sortAlpha -}}
+    {{- $svc := index $servicesWithKafka $svcKey -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "kafka") -}}
+      {{- $binding := index $svc "kafka" -}}
+      {{- if kindIs "map" $binding -}}
+        {{- $resolved := include "ksvc.kafkaBindingResolve" (dict "root" $ "svcKey" $svcKey "binding" $binding) | fromJson -}}
+        {{- $configMapName := $resolved.configMapName -}}
+        {{- if not $configMapName -}}
+          {{- $configMapName = include "ksvc.kafkaBindingMapName" (dict "root" $ "svcKey" $svcKey) -}}
+        {{- end -}}
+        {{- $mode := $resolved.mode -}}
+        {{- $env := $svc.env | default list -}}
+        {{- $existingEnv := dict -}}
+        {{- range $entry := $env -}}
+          {{- if and (kindIs "map" $entry) (hasKey $entry "name") -}}
+            {{- $_ := set $existingEnv (toString (index $entry "name")) true -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $generatedEnv := list -}}
+        {{- $envNames := $resolved.envNames -}}
+        {{- if eq $mode "envFrom" -}}
+          {{- $envFrom := $svc.envFrom | default list -}}
+          {{- $hasConfigMapRef := false -}}
+          {{- range $source := $envFrom -}}
+            {{- if and (kindIs "map" $source) (hasKey $source "configMapRef") -}}
+              {{- $ref := index $source "configMapRef" -}}
+              {{- if and (kindIs "map" $ref) (eq (toString (index $ref "name" | default "")) $configMapName) -}}
+                {{- $hasConfigMapRef = true -}}
+              {{- end -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if not $hasConfigMapRef -}}
+            {{- $envFrom = append $envFrom (dict "configMapRef" (dict "name" $configMapName)) -}}
+          {{- end -}}
+          {{- if $resolved.saslEnabled -}}
+            {{- range $secretName := list $resolved.saslUserSecret $resolved.saslPasswordSecret -}}
+              {{- if $secretName -}}
+                {{- $hasSecretRef := false -}}
+                {{- range $source := $envFrom -}}
+                  {{- if and (kindIs "map" $source) (hasKey $source "secretRef") -}}
+                    {{- $ref := index $source "secretRef" -}}
+                    {{- if and (kindIs "map" $ref) (eq (toString (index $ref "name" | default "")) $secretName) -}}
+                      {{- $hasSecretRef = true -}}
+                    {{- end -}}
+                  {{- end -}}
+                {{- end -}}
+                {{- if not $hasSecretRef -}}
+                  {{- $envFrom = append $envFrom (dict "secretRef" (dict "name" $secretName)) -}}
+                {{- end -}}
+              {{- end -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $_ := set $svc "envFrom" $envFrom -}}
+        {{- else if eq $mode "env" -}}
+          {{- range $field := list "bootstrapServers" "securityProtocol" -}}
+            {{- $target := toString (index $envNames $field | default "") -}}
+            {{- if and $target (not (hasKey $existingEnv $target)) -}}
+              {{- $key := ternary "KAFKA_BOOTSTRAP_SERVERS" "KAFKA_SECURITY_PROTOCOL" (eq $field "bootstrapServers") -}}
+              {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" $key))) -}}
+              {{- $_ := set $existingEnv $target true -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if $resolved.saslEnabled -}}
+            {{- $target := toString (index $envNames "saslMechanism" | default "") -}}
+            {{- if and $target (not (hasKey $existingEnv $target)) -}}
+              {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" "KAFKA_SASL_MECHANISM"))) -}}
+              {{- $_ := set $existingEnv $target true -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if $resolved.tlsEnabled -}}
+            {{- $target := toString (index $envNames "sslCaCert" | default "") -}}
+            {{- if and $target (not (hasKey $existingEnv $target)) -}}
+              {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" "KAFKA_SSL_CA_CERT"))) -}}
+              {{- $_ := set $existingEnv $target true -}}
+            {{- end -}}
+            {{- if and $resolved.tlsCertSecret $resolved.tlsKeySecret -}}
+              {{- $target = toString (index $envNames "sslCert" | default "") -}}
+              {{- if and $target (not (hasKey $existingEnv $target)) -}}
+                {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" "KAFKA_SSL_CERT"))) -}}
+                {{- $_ := set $existingEnv $target true -}}
+              {{- end -}}
+              {{- $target = toString (index $envNames "sslKey" | default "") -}}
+              {{- if and $target (not (hasKey $existingEnv $target)) -}}
+                {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" "KAFKA_SSL_KEY"))) -}}
+                {{- $_ := set $existingEnv $target true -}}
+              {{- end -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if $resolved.saslEnabled -}}
+            {{- $target := toString (index $envNames "saslUsername" | default "") -}}
+            {{- if and $target (not (hasKey $existingEnv $target)) -}}
+              {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $resolved.saslUserSecret "key" $resolved.saslUserKey))) -}}
+              {{- $_ := set $existingEnv $target true -}}
+            {{- end -}}
+            {{- $target = toString (index $envNames "saslPassword" | default "") -}}
+            {{- if and $target (not (hasKey $existingEnv $target)) -}}
+              {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $resolved.saslPasswordSecret "key" $resolved.saslPasswordKey))) -}}
+              {{- $_ := set $existingEnv $target true -}}
+            {{- end -}}
+          {{- end -}}
+        {{- end -}}
+        {{- range $topicEnv := $resolved.topicsEnv -}}
+          {{- $target := toString (index $topicEnv "name" | default "") -}}
+          {{- if and $target (not (hasKey $existingEnv $target)) -}}
+            {{- $generatedEnv = append $generatedEnv (dict "name" $target "value" (toString (index $topicEnv "value"))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+        {{- end -}}
+        {{- range $sourceEnv := $resolved.sourcesEnv -}}
+          {{- $target := toString (index $sourceEnv "name" | default "") -}}
+          {{- if and $target (not (hasKey $existingEnv $target)) -}}
+            {{- $generatedEnv = append $generatedEnv (dict "name" $target "value" (toString (index $sourceEnv "value"))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+        {{- end -}}
+        {{- if $generatedEnv -}}
+          {{- $_ := set $svc "env" (concat $generatedEnv $env) -}}
+        {{- end -}}
+        {{- if $resolved.tlsEnabled -}}
+          {{- $volumes := $svc.volumes | default list -}}
+          {{- $mounts := $svc.volumeMounts | default list -}}
+          {{- if $resolved.tlsCaCertSecret -}}
+            {{- $hasVolume := false -}}
+            {{- range $volume := $volumes -}}
+              {{- if and (kindIs "map" $volume) (eq (toString (index $volume "name" | default "")) "kafka-tls-ca") -}}{{- $hasVolume = true -}}{{- end -}}
+            {{- end -}}
+            {{- if not $hasVolume -}}
+              {{- $volumes = append $volumes (dict "name" "kafka-tls-ca" "secret" (dict "secretName" $resolved.tlsCaCertSecret "items" (list (dict "key" $resolved.tlsCaCertKey "path" "ca.crt")))) -}}
+              {{- $mounts = append $mounts (dict "name" "kafka-tls-ca" "mountPath" "/etc/ssl/kafka/ca" "readOnly" true) -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if and $resolved.tlsCertSecret $resolved.tlsKeySecret -}}
+            {{- $hasCertVolume := false -}}
+            {{- range $volume := $volumes -}}
+              {{- if and (kindIs "map" $volume) (eq (toString (index $volume "name" | default "")) "kafka-tls-cert") -}}{{- $hasCertVolume = true -}}{{- end -}}
+            {{- end -}}
+            {{- if not $hasCertVolume -}}
+              {{- $volumes = append $volumes (dict "name" "kafka-tls-cert" "secret" (dict "secretName" $resolved.tlsCertSecret "items" (list (dict "key" $resolved.tlsCertKey "path" "tls.crt")))) -}}
+              {{- $mounts = append $mounts (dict "name" "kafka-tls-cert" "mountPath" "/etc/ssl/kafka/client-cert" "readOnly" true) -}}
+            {{- end -}}
+            {{- $hasKeyVolume := false -}}
+            {{- range $volume := $volumes -}}
+              {{- if and (kindIs "map" $volume) (eq (toString (index $volume "name" | default "")) "kafka-tls-key") -}}{{- $hasKeyVolume = true -}}{{- end -}}
+            {{- end -}}
+            {{- if not $hasKeyVolume -}}
+              {{- $volumes = append $volumes (dict "name" "kafka-tls-key" "secret" (dict "secretName" $resolved.tlsKeySecret "items" (list (dict "key" $resolved.tlsKeyKey "path" "tls.key")))) -}}
+              {{- $mounts = append $mounts (dict "name" "kafka-tls-key" "mountPath" "/etc/ssl/kafka/client-key" "readOnly" true) -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $_ := set $svc "volumes" $volumes -}}
+          {{- $_ := set $svc "volumeMounts" $mounts -}}
+        {{- end -}}
+        {{- $_ := set $servicesWithKafka $svcKey $svc -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $_ := set .Values "services" $servicesWithKafka -}}
+  {{- end -}}
 
   {{/* --- pingsource defaults (applied to each entry in the pingsources map) --- */}}
   {{- $pingSourceDefaults := dict

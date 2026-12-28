@@ -10,6 +10,34 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.8.0] - 2026-12-28
+
+### Added
+
+- `services.<key>.kafka` binds a Knative Service or Deployment to a Kafka
+  connection. The chart derives metadata from `kafka.cluster` (Strimzi or
+  Redpanda, listeners, TLS, and SCRAM) when a managed cluster is enabled,
+  otherwise from `kafka.bootstrapServers`, with explicit binding overrides
+  validated against those sources. A non-secret `<release>-kafka-connection`
+  ConfigMap is rendered only when a service opts in; credentials use
+  `secretKeyRef`, TLS CA and client certificates mount from Secrets at
+  `/etc/ssl/kafka`, and managed SCRAM mode renders the username Secret.
+- Binding `mode: env` maps connection fields and publish/source topic names
+  through configurable `envNames` (empty targets are skipped); `envNames.topics`
+  and `envNames.sources` expose resolved topic names for `kafka.topics` entries
+  and `kafka.sources` entries that sink to the service. Existing
+  `services.<key>.env` entries win on target-name conflicts and generated
+  variables are placed before user env for `$(VAR)` expansion. `mode: envFrom`
+  adds the ConfigMap and credential Secret refs. Both workload types support
+  the binding.
+- Render-time validation rejects contradictory bootstrap, TLS, SASL, and
+  security-protocol overrides, invalid external Secret/ConfigMap/env names,
+  dangling topic/source references, duplicate targets, unknown fields, and
+  malformed shapes. Unit tests cover Strimzi, Redpanda, external plaintext,
+  TLS/SASL/mTLS combinations, env overrides, skips, conflicts, both workload
+  types, and validation; `examples/kafka-service-binding` demonstrates the
+  binding.
+
 ## [2.7.0] - 2026-12-26
 
 ### Added

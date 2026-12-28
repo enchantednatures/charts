@@ -836,6 +836,9 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
   {{- end -}}
 
+  {{/* kafka service binding validation */}}
+  {{- include "ksvc.validate.kafkaBindings" . -}}
+
   {{/* pingsource validation: sink, schedule/timezone, ceOverrides, and map key */}}
   {{- if .Values.pingsources -}}
     {{- range $key, $source := .Values.pingsources -}}
@@ -1194,6 +1197,17 @@ ksvc.validate.secretName — Validate a referenced Kubernetes Secret name
 {{- end }}
 
 {{/*
+ksvc.validate.configMapName — Validate a referenced Kubernetes ConfigMap name
+(DNS-1123 subdomain, each dot-separated label 1-63 characters, max 253 total).
+*/}}
+{{- define "ksvc.validate.configMapName" -}}
+{{- $v := .value | default "" | toString -}}
+{{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$" $v)) -}}
+  {{- fail (printf "%s must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got %v)" .path .value) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 ksvc.validate.secretKey — Validate a referenced Kubernetes Secret data key.
 */}}
 {{- define "ksvc.validate.secretKey" -}}
@@ -1282,5 +1296,439 @@ that the existing range checks (>= 0 / >= 1) keep producing their original messa
   {{- end -}}
 {{- else if or (kindIs "bool" $v) (kindIs "slice" $v) (kindIs "map" $v) (kindIs "invalid" $v) -}}
   {{- fail (printf "%s must be an integer (got %v)" .path $v) -}}
+{{- end -}}
+{{- end }}
+
+
+{{/*
+ksvc.validate.serviceKafkaShapes — Validate services.<key>.kafka nesting shapes
+before defaults are merged. Consumer wrapper charts can bypass
+values.schema.json, so non-map values would otherwise fail with cryptic merge
+errors or be silently ignored.
+*/}}
+{{- define "ksvc.validate.serviceKafkaShapes" -}}
+{{- $services := .Values.services -}}
+{{- if kindIs "map" $services -}}
+  {{- range $svcKey, $svc := $services -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "kafka") -}}
+      {{- $binding := index $svc "kafka" -}}
+      {{- if not (kindIs "map" $binding) -}}
+        {{- fail (printf "services.%s.kafka must be a map (got %v)" $svcKey $binding) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $binding "path" (printf "services.%s.kafka" $svcKey) "allowed" (list "mode" "configMapName" "envNames" "bootstrapServers" "securityProtocol" "tls" "sasl")) -}}
+      {{- if hasKey $binding "envNames" -}}
+        {{- $envNames := index $binding "envNames" -}}
+        {{- if not (kindIs "map" $envNames) -}}
+          {{- fail (printf "services.%s.kafka.envNames must be a map (got %v)" $svcKey $envNames) -}}
+        {{- end -}}
+        {{- $allowedEnv := list "bootstrapServers" "securityProtocol" "saslMechanism" "saslUsername" "saslPassword" "sslCaCert" "sslCert" "sslKey" "topics" "sources" -}}
+        {{- range $envKey, $_ := $envNames -}}
+          {{- if not (has $envKey $allowedEnv) -}}
+            {{- fail (printf "services.%s.kafka.envNames.%s is not a supported field (allowed: %s)" $svcKey $envKey (join ", " $allowedEnv)) -}}
+          {{- end -}}
+        {{- end -}}
+        {{- if hasKey $envNames "topics" -}}
+          {{- if not (kindIs "map" (index $envNames "topics")) -}}
+            {{- fail (printf "services.%s.kafka.envNames.topics must be a map (got %v)" $svcKey (index $envNames "topics")) -}}
+          {{- end -}}
+        {{- end -}}
+        {{- if hasKey $envNames "sources" -}}
+          {{- if not (kindIs "map" (index $envNames "sources")) -}}
+            {{- fail (printf "services.%s.kafka.envNames.sources must be a map (got %v)" $svcKey (index $envNames "sources")) -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if hasKey $binding "tls" -}}
+        {{- if not (kindIs "map" (index $binding "tls")) -}}
+          {{- fail (printf "services.%s.kafka.tls must be a map (got %v)" $svcKey (index $binding "tls")) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if hasKey $binding "sasl" -}}
+        {{- if not (kindIs "map" (index $binding "sasl")) -}}
+          {{- fail (printf "services.%s.kafka.sasl must be a map (got %v)" $svcKey (index $binding "sasl")) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.validate.kafkaBindings — Validate opt-in services.<key>.kafka bindings
+after defaults are applied. Checks shapes, contradiction between explicit
+overrides and chart-managed cluster settings, external TLS/SASL references,
+envNames targets, topic/source references, and conflict-free rendering.
+*/}}
+{{- define "ksvc.validate.kafkaBindings" -}}
+{{- $services := .Values.services | default dict -}}
+{{- if not (kindIs "map" $services) -}}{{- $services = dict -}}{{- end -}}
+{{- $kafka := .Values.kafka | default dict -}}
+{{- $cluster := $kafka.cluster | default dict -}}
+{{- $managed := eq (toString (dig "enabled" false $cluster)) "true" -}}
+{{- $clusterTLS := and $managed (eq (toString (dig "tls" "enabled" false $cluster)) "true") -}}
+{{- $clusterSASL := and $managed (eq (toString (dig "auth" "type" "none" $cluster)) "scram") -}}
+{{- range $svcKey := keys $services | sortAlpha -}}
+  {{- $svc := index $services $svcKey -}}
+  {{- if and (kindIs "map" $svc) (hasKey $svc "kafka") -}}
+    {{- $binding := index $svc "kafka" -}}
+    {{- $bindingPath := printf "services.%s.kafka" $svcKey -}}
+    {{- if not (kindIs "map" $binding) -}}
+      {{- fail (printf "%s must be a map (got %v)" $bindingPath $binding) -}}
+    {{- end -}}
+    {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $binding "path" $bindingPath "allowed" (list "mode" "configMapName" "envNames" "bootstrapServers" "securityProtocol" "tls" "sasl")) -}}
+
+    {{- $mode := "env" -}}
+    {{- if and (hasKey $binding "mode") (not (kindIs "invalid" (index $binding "mode"))) -}}
+      {{- if not (kindIs "string" (index $binding "mode")) -}}
+        {{- fail (printf "%s.mode must be one of env, envFrom (got %v)" $bindingPath (index $binding "mode")) -}}
+      {{- end -}}
+      {{- $mode = trim (index $binding "mode") -}}
+    {{- end -}}
+    {{- if not (has $mode (list "env" "envFrom")) -}}
+      {{- fail (printf "%s.mode must be one of env, envFrom (got %v)" $bindingPath (index $binding "mode")) -}}
+    {{- end -}}
+
+    {{- $configMapName := "" -}}
+    {{- if and (hasKey $binding "configMapName") (not (kindIs "invalid" (index $binding "configMapName"))) -}}
+      {{- $cmRaw := index $binding "configMapName" -}}
+      {{- if not (kindIs "string" $cmRaw) -}}
+        {{- fail (printf "%s.configMapName must be a valid Kubernetes ConfigMap name (got %v)" $bindingPath $cmRaw) -}}
+      {{- end -}}
+      {{- $configMapName = trim $cmRaw -}}
+      {{- if $configMapName -}}
+        {{- include "ksvc.validate.configMapName" (dict "value" $configMapName "path" (printf "%s.configMapName" $bindingPath)) -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- /* bootstrapServers explicit override */ -}}
+    {{- $explicitServers := list -}}
+    {{- $bootstrapSet := false -}}
+    {{- if and (hasKey $binding "bootstrapServers") (not (kindIs "invalid" (index $binding "bootstrapServers"))) -}}
+      {{- $bootstrapSet = true -}}
+      {{- $serversRaw := index $binding "bootstrapServers" -}}
+      {{- if kindIs "string" $serversRaw -}}
+        {{- range $part := splitList "," $serversRaw -}}
+          {{- $trimmed := trim $part -}}
+          {{- if $trimmed -}}{{- $explicitServers = append $explicitServers $trimmed -}}{{- end -}}
+        {{- end -}}
+      {{- else if kindIs "slice" $serversRaw -}}
+        {{- range $part := $serversRaw -}}
+          {{- if not (kindIs "string" $part) -}}
+            {{- fail (printf "%s.bootstrapServers must be a non-empty list of strings or a comma-separated string" $bindingPath) -}}
+          {{- end -}}
+          {{- $trimmed := trim $part -}}
+          {{- if not $trimmed -}}
+            {{- fail (printf "%s.bootstrapServers entries must not be empty" $bindingPath) -}}
+          {{- end -}}
+          {{- $explicitServers = append $explicitServers $trimmed -}}
+        {{- end -}}
+      {{- else -}}
+        {{- fail (printf "%s.bootstrapServers must be a non-empty list of strings or a comma-separated string (got %v)" $bindingPath $serversRaw) -}}
+      {{- end -}}
+      {{- if eq (len $explicitServers) 0 -}}
+        {{- fail (printf "%s.bootstrapServers must contain at least one server" $bindingPath) -}}
+      {{- end -}}
+      {{- if and $managed (ne (toJson $explicitServers) (toJson (list (include "ksvc.kafkaBootstrapServers" $)))) -}}
+        {{- fail (printf "%s.bootstrapServers must not contradict kafka.cluster.enabled=true (derived: %s)" $bindingPath (include "ksvc.kafkaBootstrapServers" $)) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if and $configMapName $bootstrapSet -}}
+      {{- fail (printf "%s cannot combine configMapName with bootstrapServers; the referenced ConfigMap supplies connection metadata" $bindingPath) -}}
+    {{- end -}}
+
+    {{- /* securityProtocol explicit override */ -}}
+    {{- $protocolSet := false -}}
+    {{- $protocolValue := "" -}}
+    {{- if and (hasKey $binding "securityProtocol") (not (kindIs "invalid" (index $binding "securityProtocol"))) -}}
+      {{- $protocolRaw := index $binding "securityProtocol" -}}
+      {{- if not (kindIs "string" $protocolRaw) -}}
+        {{- fail (printf "%s.securityProtocol must be one of PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL (got %v)" $bindingPath $protocolRaw) -}}
+      {{- end -}}
+      {{- $protocolValue = upper (trim $protocolRaw) -}}
+      {{- if not (has $protocolValue (list "PLAINTEXT" "SSL" "SASL_PLAINTEXT" "SASL_SSL")) -}}
+        {{- fail (printf "%s.securityProtocol must be one of PLAINTEXT, SSL, SASL_PLAINTEXT, SASL_SSL (got %v)" $bindingPath $protocolRaw) -}}
+      {{- end -}}
+      {{- $protocolSet = true -}}
+      {{- if $configMapName -}}
+        {{- fail (printf "%s cannot combine configMapName with securityProtocol; the referenced ConfigMap supplies connection metadata" $bindingPath) -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- /* tls block validation */ -}}
+    {{- $rawTls := index $binding "tls" | default dict -}}
+    {{- if not (kindIs "map" $rawTls) -}}{{- $rawTls = dict -}}{{- end -}}
+    {{- if gt (len $rawTls) 0 -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $rawTls "path" (printf "%s.tls" $bindingPath) "allowed" (list "enabled" "caCertSecret" "caCertKey" "certSecret" "certKey" "keySecret" "keyKey")) -}}
+    {{- end -}}
+    {{- if and (hasKey $rawTls "enabled") (not (kindIs "invalid" (index $rawTls "enabled"))) -}}
+      {{- if not (kindIs "bool" (index $rawTls "enabled")) -}}
+        {{- fail (printf "%s.tls.enabled must be a boolean (got %v)" $bindingPath (index $rawTls "enabled")) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $field := list "caCertSecret" "caCertKey" "certSecret" "certKey" "keySecret" "keyKey" -}}
+      {{- if and (hasKey $rawTls $field) (not (kindIs "invalid" (index $rawTls $field))) -}}
+        {{- if not (kindIs "string" (index $rawTls $field)) -}}
+          {{- fail (printf "%s.tls.%s must be a string (got %v)" $bindingPath $field (index $rawTls $field)) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- /* sasl block validation */ -}}
+    {{- $rawSasl := index $binding "sasl" | default dict -}}
+    {{- if not (kindIs "map" $rawSasl) -}}{{- $rawSasl = dict -}}{{- end -}}
+    {{- if gt (len $rawSasl) 0 -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $rawSasl "path" (printf "%s.sasl" $bindingPath) "allowed" (list "enabled" "mechanism" "userSecret" "userKey" "passwordSecret" "passwordKey")) -}}
+    {{- end -}}
+    {{- if and (hasKey $rawSasl "enabled") (not (kindIs "invalid" (index $rawSasl "enabled"))) -}}
+      {{- if not (kindIs "bool" (index $rawSasl "enabled")) -}}
+        {{- fail (printf "%s.sasl.enabled must be a boolean (got %v)" $bindingPath (index $rawSasl "enabled")) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $field := list "mechanism" "userSecret" "userKey" "passwordSecret" "passwordKey" -}}
+      {{- if and (hasKey $rawSasl $field) (not (kindIs "invalid" (index $rawSasl $field))) -}}
+        {{- if not (kindIs "string" (index $rawSasl $field)) -}}
+          {{- fail (printf "%s.sasl.%s must be a string (got %v)" $bindingPath $field (index $rawSasl $field)) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- $resolved := include "ksvc.kafkaBindingResolve" (dict "root" $ "svcKey" $svcKey "binding" $binding) | fromJson -}}
+
+    {{- /* managed cluster contradictions */ -}}
+    {{- if $managed -}}
+      {{- if and (hasKey $rawTls "enabled") (not (kindIs "invalid" (index $rawTls "enabled"))) -}}
+        {{- $wantTLS := eq (toString (index $rawTls "enabled")) "true" -}}
+        {{- if ne $wantTLS $clusterTLS -}}
+          {{- fail (printf "%s.tls.enabled=%v contradicts kafka.cluster.tls.enabled=%v — a service binding cannot change the managed cluster's TLS listener" $bindingPath $wantTLS $clusterTLS) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if and (hasKey $rawSasl "enabled") (not (kindIs "invalid" (index $rawSasl "enabled"))) -}}
+        {{- $wantSASL := eq (toString (index $rawSasl "enabled")) "true" -}}
+        {{- if ne $wantSASL $clusterSASL -}}
+          {{- fail (printf "%s.sasl.enabled=%v contradicts kafka.cluster.auth.type=%s — set kafka.cluster.auth.type or remove the override" $bindingPath $wantSASL (dig "auth" "type" "none" $cluster)) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $caRaw := index $rawTls "caCertSecret" | default "" | toString -}}
+      {{- if and $caRaw (ne $caRaw $resolved.tlsCaCertSecret) -}}
+        {{- fail (printf "%s.tls.caCertSecret=%s contradicts the chart-managed Kafka CA Secret %s" $bindingPath $caRaw $resolved.tlsCaCertSecret) -}}
+      {{- end -}}
+      {{- $caKeyRaw := index $rawTls "caCertKey" | default "" | toString -}}
+      {{- if and $caKeyRaw (ne $caKeyRaw "ca.crt") -}}
+        {{- fail (printf "%s.tls.caCertKey=%s contradicts the chart-managed Kafka CA key ca.crt" $bindingPath $caKeyRaw) -}}
+      {{- end -}}
+      {{- $certRaw := index $rawTls "certSecret" | default "" | toString -}}
+      {{- if and $certRaw (ne $certRaw $resolved.tlsCertSecret) -}}
+        {{- if not $resolved.tlsCertSecret -}}
+          {{- fail (printf "%s.tls.certSecret is set but the managed Kafka cluster is not configured for client certificates (set kafka.cluster.tls.certManager.enabled=true and clientAuth=true)" $bindingPath) -}}
+        {{- else -}}
+          {{- fail (printf "%s.tls.certSecret=%s contradicts the chart-managed Kafka client certificate Secret %s" $bindingPath $certRaw $resolved.tlsCertSecret) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $keyRaw := index $rawTls "keySecret" | default "" | toString -}}
+      {{- if and $keyRaw (ne $keyRaw $resolved.tlsKeySecret) -}}
+        {{- if not $resolved.tlsKeySecret -}}
+          {{- fail (printf "%s.tls.keySecret is set but the managed Kafka cluster is not configured for client certificates (set kafka.cluster.tls.certManager.enabled=true and clientAuth=true)" $bindingPath) -}}
+        {{- else -}}
+          {{- fail (printf "%s.tls.keySecret=%s contradicts the chart-managed Kafka client key Secret %s" $bindingPath $keyRaw $resolved.tlsKeySecret) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $certKeyRaw := index $rawTls "certKey" | default "" | toString -}}
+      {{- if and $certKeyRaw (ne $certKeyRaw "tls.crt") -}}
+        {{- fail (printf "%s.tls.certKey=%s contradicts the chart-managed Kafka client certificate key tls.crt" $bindingPath $certKeyRaw) -}}
+      {{- end -}}
+      {{- $keyKeyRaw := index $rawTls "keyKey" | default "" | toString -}}
+      {{- if and $keyKeyRaw (ne $keyKeyRaw "tls.key") -}}
+        {{- fail (printf "%s.tls.keyKey=%s contradicts the chart-managed Kafka client key key tls.key" $bindingPath $keyKeyRaw) -}}
+      {{- end -}}
+      {{- $mechanismRaw := index $rawSasl "mechanism" | default "" | toString -}}
+      {{- if and $mechanismRaw (ne $mechanismRaw "SCRAM-SHA-512") -}}
+        {{- fail (printf "%s.sasl.mechanism=%s contradicts the chart-managed SCRAM-SHA-512 user" $bindingPath $mechanismRaw) -}}
+      {{- end -}}
+      {{- $userSecretRaw := index $rawSasl "userSecret" | default "" | toString -}}
+      {{- if and $userSecretRaw (ne $userSecretRaw $resolved.saslUserSecret) -}}
+        {{- fail (printf "%s.sasl.userSecret=%s contradicts the chart-managed Kafka username Secret %s" $bindingPath $userSecretRaw $resolved.saslUserSecret) -}}
+      {{- end -}}
+      {{- $userKeyRaw := index $rawSasl "userKey" | default "" | toString -}}
+      {{- if and $userKeyRaw (ne $userKeyRaw "user") -}}
+        {{- fail (printf "%s.sasl.userKey=%s contradicts the chart-managed Kafka username key user" $bindingPath $userKeyRaw) -}}
+      {{- end -}}
+      {{- $passwordSecretRaw := index $rawSasl "passwordSecret" | default "" | toString -}}
+      {{- if and $passwordSecretRaw (ne $passwordSecretRaw $resolved.saslPasswordSecret) -}}
+        {{- fail (printf "%s.sasl.passwordSecret=%s contradicts the chart-managed Kafka password Secret %s" $bindingPath $passwordSecretRaw $resolved.saslPasswordSecret) -}}
+      {{- end -}}
+      {{- $passwordKeyRaw := index $rawSasl "passwordKey" | default "" | toString -}}
+      {{- if and $passwordKeyRaw (ne $passwordKeyRaw "password") -}}
+        {{- fail (printf "%s.sasl.passwordKey=%s contradicts the chart-managed Kafka password key password" $bindingPath $passwordKeyRaw) -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- /* TLS fields require TLS and validate external references */ -}}
+    {{- $tlsFieldSet := false -}}
+    {{- range $field := list "caCertSecret" "caCertKey" "certSecret" "certKey" "keySecret" "keyKey" -}}
+      {{- $raw := index $rawTls $field | default "" | toString -}}
+      {{- if $raw -}}{{- $tlsFieldSet = true -}}{{- end -}}
+    {{- end -}}
+    {{- if and $tlsFieldSet (not $resolved.tlsEnabled) -}}
+      {{- fail (printf "%s.tls fields require tls.enabled=true (or derived TLS from kafka.cluster.tls.enabled)" $bindingPath) -}}
+    {{- end -}}
+    {{- if $resolved.tlsEnabled -}}
+      {{- if not $managed -}}
+        {{- $caSecret := index $rawTls "caCertSecret" | default "" | toString -}}
+        {{- if not $caSecret -}}
+          {{- fail (printf "%s.tls.caCertSecret is required when tls.enabled=true for an external Kafka connection" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $caSecret "path" (printf "%s.tls.caCertSecret" $bindingPath)) -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" ($resolved.tlsCaCertKey | toString) "path" (printf "%s.tls.caCertKey" $bindingPath)) -}}
+        {{- $certSecret := index $rawTls "certSecret" | default "" | toString -}}
+        {{- $keySecret := index $rawTls "keySecret" | default "" | toString -}}
+        {{- if and $certSecret (not $keySecret) -}}
+          {{- fail (printf "%s.tls.certSecret and %s.tls.keySecret must be provided together as a client certificate/key pair" $bindingPath $bindingPath) -}}
+        {{- end -}}
+        {{- if and $keySecret (not $certSecret) -}}
+          {{- fail (printf "%s.tls.certSecret and %s.tls.keySecret must be provided together as a client certificate/key pair" $bindingPath $bindingPath) -}}
+        {{- end -}}
+        {{- if and $certSecret $keySecret -}}
+          {{- include "ksvc.validate.secretName" (dict "value" $certSecret "path" (printf "%s.tls.certSecret" $bindingPath)) -}}
+          {{- include "ksvc.validate.secretName" (dict "value" $keySecret "path" (printf "%s.tls.keySecret" $bindingPath)) -}}
+          {{- include "ksvc.validate.secretKey" (dict "value" ($resolved.tlsCertKey | toString) "path" (printf "%s.tls.certKey" $bindingPath)) -}}
+          {{- include "ksvc.validate.secretKey" (dict "value" ($resolved.tlsKeyKey | toString) "path" (printf "%s.tls.keyKey" $bindingPath)) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- /* SASL fields require SASL and validate external references */ -}}
+    {{- $saslFieldSet := false -}}
+    {{- range $field := list "mechanism" "userSecret" "userKey" "passwordSecret" "passwordKey" -}}
+      {{- $raw := index $rawSasl $field | default "" | toString -}}
+      {{- if $raw -}}{{- $saslFieldSet = true -}}{{- end -}}
+    {{- end -}}
+    {{- if and $saslFieldSet (not $resolved.saslEnabled) -}}
+      {{- fail (printf "%s.sasl fields require sasl.enabled=true (or derived SASL from kafka.cluster.auth.type=scram)" $bindingPath) -}}
+    {{- end -}}
+    {{- if $resolved.saslEnabled -}}
+      {{- $mechanisms := list "PLAIN" "SCRAM-SHA-256" "SCRAM-SHA-512" -}}
+      {{- if not (has $resolved.saslMechanism $mechanisms) -}}
+        {{- fail (printf "%s.sasl.mechanism must be one of PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 (got %v)" $bindingPath $resolved.saslMechanism) -}}
+      {{- end -}}
+      {{- if not $managed -}}
+        {{- $userSecret := index $rawSasl "userSecret" | default "" | toString -}}
+        {{- $passwordSecret := index $rawSasl "passwordSecret" | default "" | toString -}}
+        {{- if not $userSecret -}}
+          {{- fail (printf "%s.sasl.userSecret is required when sasl.enabled=true for an external Kafka connection" $bindingPath) -}}
+        {{- end -}}
+        {{- if not $passwordSecret -}}
+          {{- fail (printf "%s.sasl.passwordSecret is required when sasl.enabled=true for an external Kafka connection" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $userSecret "path" (printf "%s.sasl.userSecret" $bindingPath)) -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $passwordSecret "path" (printf "%s.sasl.passwordSecret" $bindingPath)) -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" ($resolved.saslUserKey | toString) "path" (printf "%s.sasl.userKey" $bindingPath)) -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" ($resolved.saslPasswordKey | toString) "path" (printf "%s.sasl.passwordKey" $bindingPath)) -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- /* securityProtocol must agree with the effective TLS/SASL settings */ -}}
+    {{- $expectedProtocol := "PLAINTEXT" -}}
+    {{- if and $resolved.tlsEnabled $resolved.saslEnabled -}}
+      {{- $expectedProtocol = "SASL_SSL" -}}
+    {{- else if $resolved.tlsEnabled -}}
+      {{- $expectedProtocol = "SSL" -}}
+    {{- else if $resolved.saslEnabled -}}
+      {{- $expectedProtocol = "SASL_PLAINTEXT" -}}
+    {{- end -}}
+    {{- if and $protocolSet (ne $protocolValue $expectedProtocol) -}}
+      {{- fail (printf "%s.securityProtocol=%s contradicts the effective TLS/SASL settings (expected %s)" $bindingPath $protocolValue $expectedProtocol) -}}
+    {{- end -}}
+
+    {{- /* envNames validation and target collision checks */ -}}
+    {{- $envNames := index $binding "envNames" | default dict -}}
+    {{- if not (kindIs "map" $envNames) -}}{{- $envNames = dict -}}{{- end -}}
+    {{- $allowedEnv := list "bootstrapServers" "securityProtocol" "saslMechanism" "saslUsername" "saslPassword" "sslCaCert" "sslCert" "sslKey" "topics" "sources" -}}
+    {{- range $envKey, $_ := $envNames -}}
+      {{- if not (has $envKey $allowedEnv) -}}
+        {{- fail (printf "%s.envNames.%s is not a supported field (allowed: %s)" $bindingPath $envKey (join ", " $allowedEnv)) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $field := list "bootstrapServers" "securityProtocol" "saslMechanism" "saslUsername" "saslPassword" "sslCaCert" "sslCert" "sslKey" -}}
+      {{- if and (hasKey $envNames $field) (not (kindIs "invalid" (index $envNames $field))) -}}
+        {{- if not (kindIs "string" (index $envNames $field)) -}}
+          {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field (index $envNames $field)) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $seenTargets := dict -}}
+    {{- $targetCount := 0 -}}
+    {{- range $field := list "bootstrapServers" "securityProtocol" "saslMechanism" "saslUsername" "saslPassword" "sslCaCert" "sslCert" "sslKey" -}}
+      {{- $target := index $resolved.envNames $field | default "" | toString -}}
+      {{- if $target -}}
+        {{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $target) -}}
+          {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field $target) -}}
+        {{- end -}}
+        {{- if hasKey $seenTargets $target -}}
+          {{- fail (printf "%s.envNames contains duplicate target %s" $bindingPath $target) -}}
+        {{- end -}}
+        {{- $_ := set $seenTargets $target true -}}
+        {{- $targetCount = add $targetCount 1 -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- $topicTargets := index $envNames "topics" | default dict -}}
+    {{- if not (kindIs "map" $topicTargets) -}}
+      {{- fail (printf "%s.envNames.topics must be a map (got %v)" $bindingPath $topicTargets) -}}
+    {{- end -}}
+    {{- $publishTopics := $kafka.topics | default dict -}}
+    {{- range $topicKey := keys $topicTargets | sortAlpha -}}
+      {{- $rawTarget := index $topicTargets $topicKey -}}
+      {{- if not (kindIs "string" $rawTarget) -}}
+        {{- fail (printf "%s.envNames.topics.%s must be a valid environment variable name (got %v)" $bindingPath $topicKey $rawTarget) -}}
+      {{- end -}}
+      {{- if not (hasKey $publishTopics $topicKey) -}}
+        {{- fail (printf "%s.envNames.topics.%s references a topic that is not defined in kafka.topics" $bindingPath $topicKey) -}}
+      {{- end -}}
+      {{- $target := trim $rawTarget -}}
+      {{- if $target -}}
+        {{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $target) -}}
+          {{- fail (printf "%s.envNames.topics.%s must be a valid environment variable name (got %v)" $bindingPath $topicKey $target) -}}
+        {{- end -}}
+        {{- if hasKey $seenTargets $target -}}
+          {{- fail (printf "%s.envNames contains duplicate target %s" $bindingPath $target) -}}
+        {{- end -}}
+        {{- $_ := set $seenTargets $target true -}}
+        {{- $targetCount = add $targetCount 1 -}}
+      {{- end -}}
+    {{- end -}}
+
+    {{- $sourceTargets := index $envNames "sources" | default dict -}}
+    {{- if not (kindIs "map" $sourceTargets) -}}
+      {{- fail (printf "%s.envNames.sources must be a map (got %v)" $bindingPath $sourceTargets) -}}
+    {{- end -}}
+    {{- $sources := $kafka.sources | default dict -}}
+    {{- range $sourceKey := keys $sourceTargets | sortAlpha -}}
+      {{- $rawTarget := index $sourceTargets $sourceKey -}}
+      {{- if not (kindIs "string" $rawTarget) -}}
+        {{- fail (printf "%s.envNames.sources.%s must be a valid environment variable name (got %v)" $bindingPath $sourceKey $rawTarget) -}}
+      {{- end -}}
+      {{- if not (hasKey $sources $sourceKey) -}}
+        {{- fail (printf "%s.envNames.sources.%s references a source that is not defined in kafka.sources" $bindingPath $sourceKey) -}}
+      {{- end -}}
+      {{- $source := index $sources $sourceKey -}}
+      {{- if not (and (kindIs "map" $source) (eq (toString (index $source "sink" | default "")) $svcKey)) -}}
+        {{- fail (printf "%s.envNames.sources.%s references source '%s' which does not sink to service '%s'" $bindingPath $sourceKey $sourceKey $svcKey) -}}
+      {{- end -}}
+      {{- $target := trim $rawTarget -}}
+      {{- if $target -}}
+        {{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $target) -}}
+          {{- fail (printf "%s.envNames.sources.%s must be a valid environment variable name (got %v)" $bindingPath $sourceKey $target) -}}
+        {{- end -}}
+        {{- if hasKey $seenTargets $target -}}
+          {{- fail (printf "%s.envNames contains duplicate target %s" $bindingPath $target) -}}
+        {{- end -}}
+        {{- $_ := set $seenTargets $target true -}}
+        {{- $targetCount = add $targetCount 1 -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if and (eq $mode "env") (eq $targetCount 0) -}}
+      {{- fail (printf "%s.envNames must set at least one variable name when mode=env" $bindingPath) -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 {{- end }}

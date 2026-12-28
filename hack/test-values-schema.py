@@ -731,6 +731,41 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         mutate(["lakehouse", "gravitino", "iceberg", "port"], 70000),
         "is greater than the maximum of 65535",
     ),
+    (
+        "invalid kafka service binding mode",
+        mutate(["services", "api", "kafka", "mode"], "volume"),
+        "is not one of ['env', 'envFrom']",
+    ),
+    (
+        "unknown kafka service binding field",
+        mutate(["services", "api", "kafka", "unexpected"], True),
+        "Additional properties are not allowed",
+    ),
+    (
+        "invalid kafka service binding securityProtocol",
+        mutate(["services", "api", "kafka", "securityProtocol"], "TLS"),
+        "is not one of",
+    ),
+    (
+        "invalid kafka service binding bootstrapServers type",
+        mutate(["services", "api", "kafka", "bootstrapServers"], 123),
+        "is not valid under any of the given schemas",
+    ),
+    (
+        "kafka service binding tls enabled must be boolean",
+        mutate(["services", "api", "kafka", "tls", "enabled"], "yes"),
+        "is not of type 'boolean'",
+    ),
+    (
+        "invalid kafka service binding sasl mechanism",
+        mutate(["services", "api", "kafka", "sasl", "mechanism"], "GSSAPI"),
+        "is not one of",
+    ),
+    (
+        "unknown kafka service binding envNames field",
+        mutate(["services", "api", "kafka", "envNames", "username"], "KAFKA_USER"),
+        "Additional properties are not allowed",
+    ),
 ]
 
 # (description, values) pairs that must validate.
@@ -1008,6 +1043,40 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
                     "caSecretName": "custom-kafka-ca",
                     "caIssuerName": "custom-kafka-ca-issuer",
                     "clientAuth": True,
+                },
+            },
+        ),
+    ),
+    (
+        "kafka service binding with envNames, TLS, and SASL",
+        mutate(
+            ["services", "api", "kafka"],
+            {
+                "mode": "env",
+                "bootstrapServers": ["kafka-1:9092", "kafka-2:9092"],
+                "securityProtocol": "SASL_SSL",
+                "tls": {
+                    "enabled": True,
+                    "caCertSecret": "kafka-ca",
+                    "caCertKey": "ca.crt",
+                    "certSecret": "kafka-client",
+                    "certKey": "tls.crt",
+                    "keySecret": "kafka-client",
+                    "keyKey": "tls.key",
+                },
+                "sasl": {
+                    "enabled": True,
+                    "mechanism": "SCRAM-SHA-512",
+                    "userSecret": "kafka-auth",
+                    "userKey": "user",
+                    "passwordSecret": "kafka-auth",
+                    "passwordKey": "password",
+                },
+                "envNames": {
+                    "bootstrapServers": "KAFKA_BOOTSTRAP_SERVERS",
+                    "securityProtocol": "KAFKA_SECURITY_PROTOCOL",
+                    "topics": {"outgoing": "KAFKA_TOPIC_OUTGOING"},
+                    "sources": {"events": "KAFKA_TOPIC_EVENTS"},
                 },
             },
         ),

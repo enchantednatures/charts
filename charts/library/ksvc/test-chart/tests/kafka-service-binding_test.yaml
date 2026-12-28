@@ -1,0 +1,1269 @@
+suite: kafka service binding disabled by default
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: renders no connection ConfigMap or env when no service binds
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Service
+        documentIndex: 0
+      - isNull:
+          path: spec.template.spec.containers[0].env
+        documentIndex: 0
+      - isNull:
+          path: spec.template.spec.containers[0].envFrom
+        documentIndex: 0
+
+  - it: fails when the binding is not a map
+    set:
+      services.api.kafka: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka must be a map (got not-a-map)"
+
+  - it: fails on unknown binding fields
+    set:
+      services.api.kafka.user: inline
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.user is not a supported field (allowed: mode, configMapName, envNames, bootstrapServers, securityProtocol, tls, sasl)"
+
+  - it: fails on unknown envNames fields
+    set:
+      services.api.kafka.envNames.username: KAFKA_USER
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames.username is not a supported field (allowed: bootstrapServers, securityProtocol, saslMechanism, saslUsername, saslPassword, sslCaCert, sslCert, sslKey, topics, sources)"
+
+  - it: fails on malformed nested blocks before defaults
+    set:
+      services.api.kafka.envNames: not-a-map
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames must be a map (got not-a-map)"
+
+---
+suite: kafka service binding external plaintext
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: renders the chart-managed ConfigMap and default env for an empty binding
+    set:
+      services.api.kafka: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-kafka-connection
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: data.KAFKA_BOOTSTRAP_SERVERS
+          value: kafka.kafka.svc.cluster.local:9092
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: PLAINTEXT
+      - notExists:
+          path: data.KAFKA_SASL_MECHANISM
+      - notExists:
+          path: data.KAFKA_SSL_CA_CERT
+
+  - it: injects default env names from the chart-managed ConfigMap
+    set:
+      services.api.kafka: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: KAFKA_BOOTSTRAP_SERVERS
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: test-release-kafka-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: KAFKA_BOOTSTRAP_SERVERS
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: KAFKA_SECURITY_PROTOCOL
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: KAFKA_SECURITY_PROTOCOL
+
+  - it: uses top-level kafka.bootstrapServers when the cluster is disabled
+    set:
+      kafka.bootstrapServers:
+        - shared-kafka:9092
+      services.api.kafka: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-kafka-connection
+    asserts:
+      - equal:
+          path: data.KAFKA_BOOTSTRAP_SERVERS
+          value: shared-kafka:9092
+
+  - it: honors explicit bootstrapServers overrides as a list
+    set:
+      kafka.bootstrapServers:
+        - shared-kafka:9092
+      services.api.kafka.bootstrapServers:
+        - external-1:9092
+        - external-2:9092
+    documentSelector:
+      path: metadata.name
+      value: test-release-kafka-connection
+    asserts:
+      - equal:
+          path: data.KAFKA_BOOTSTRAP_SERVERS
+          value: external-1:9092,external-2:9092
+
+  - it: honors explicit bootstrapServers overrides as a comma-separated string
+    set:
+      services.api.kafka.bootstrapServers: "external-1:9092,external-2:9092"
+    documentSelector:
+      path: metadata.name
+      value: test-release-kafka-connection
+    asserts:
+      - equal:
+          path: data.KAFKA_BOOTSTRAP_SERVERS
+          value: external-1:9092,external-2:9092
+
+  - it: honors custom envNames and skips empty targets
+    set:
+      services.api.kafka:
+        envNames:
+          bootstrapServers: MY_BOOTSTRAP
+          securityProtocol: ""
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 1
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: MY_BOOTSTRAP
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: KAFKA_BOOTSTRAP_SERVERS
+
+  - it: places generated env before existing env and keeps existing conflicts
+    set:
+      services.api.env:
+        - name: KAFKA_BOOTSTRAP_SERVERS
+          value: existing-bootstrap
+        - name: DERIVED_TOPIC_PREFIX
+          value: "$(KAFKA_BOOTSTRAP_SERVERS)-events"
+      services.api.kafka: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: KAFKA_SECURITY_PROTOCOL
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: KAFKA_BOOTSTRAP_SERVERS
+      - equal:
+          path: spec.template.spec.containers[0].env[1].value
+          value: existing-bootstrap
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: DERIVED_TOPIC_PREFIX
+
+  - it: does not render a chart-managed ConfigMap when all bindings use an explicit ConfigMap
+    set:
+      services.api.kafka.configMapName: external-kafka-connection
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: references an explicit external ConfigMap
+    set:
+      services.api.kafka.configMapName: external-kafka-connection
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: external-kafka-connection
+
+  - it: fails when all env targets are skipped in env mode
+    set:
+      services.api.kafka:
+        envNames:
+          bootstrapServers: ""
+          securityProtocol: ""
+          saslMechanism: ""
+          saslUsername: ""
+          saslPassword: ""
+          sslCaCert: ""
+          sslCert: ""
+          sslKey: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames must set at least one variable name when mode=env"
+
+  - it: fails on invalid mode
+    set:
+      services.api.kafka.mode: volume
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.mode must be one of env, envFrom (got volume)"
+
+  - it: fails on invalid environment variable name
+    set:
+      services.api.kafka.envNames.bootstrapServers: KAFKA-BOOTSTRAP
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames.bootstrapServers must be a valid environment variable name (got KAFKA-BOOTSTRAP)"
+
+  - it: fails on duplicate env targets
+    set:
+      services.api.kafka.envNames.securityProtocol: KAFKA_BOOTSTRAP_SERVERS
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames contains duplicate target KAFKA_BOOTSTRAP_SERVERS"
+
+  - it: fails on invalid ConfigMap name
+    set:
+      services.api.kafka.configMapName: Bad_Name
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.configMapName must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_Name)"
+
+  - it: fails when combining configMapName with metadata overrides
+    set:
+      services.api.kafka:
+        configMapName: external-kafka-connection
+        bootstrapServers:
+          - external:9092
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka cannot combine configMapName with bootstrapServers; the referenced ConfigMap supplies connection metadata"
+
+  - it: fails on empty bootstrapServers list
+    set:
+      services.api.kafka.bootstrapServers: []
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.bootstrapServers must contain at least one server"
+
+---
+suite: kafka service binding external TLS and SASL
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: renders external TLS with a CA Secret mount and SSL protocol
+    set:
+      services.api.kafka.tls.enabled: true
+      services.api.kafka.tls.caCertSecret: external-kafka-ca
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SSL_CA_CERT
+          value: /etc/ssl/kafka/ca/ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: KAFKA_SSL_CA_CERT
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-ca
+            secret:
+              secretName: external-kafka-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: kafka-tls-ca
+            mountPath: /etc/ssl/kafka/ca
+            readOnly: true
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: renders external SASL with username and password secretKeyRefs
+    set:
+      services.api.kafka.sasl.enabled: true
+      services.api.kafka.sasl.mechanism: PLAIN
+      services.api.kafka.sasl.userSecret: external-kafka-auth
+      services.api.kafka.sasl.passwordSecret: external-kafka-auth
+      services.api.kafka.sasl.passwordKey: secret
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SASL_PLAINTEXT
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SASL_MECHANISM
+          value: PLAIN
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 5
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: KAFKA_SASL_USERNAME
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.name
+          value: external-kafka-auth
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.key
+          value: user
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: KAFKA_SASL_PASSWORD
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.key
+          value: secret
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: renders external TLS and SASL together including an mTLS client pair
+    set:
+      services.api.kafka.tls.enabled: true
+      services.api.kafka.tls.caCertSecret: external-kafka-ca
+      services.api.kafka.tls.caCertKey: root.crt
+      services.api.kafka.tls.certSecret: external-kafka-client
+      services.api.kafka.tls.certKey: client.crt
+      services.api.kafka.tls.keySecret: external-kafka-client
+      services.api.kafka.tls.keyKey: client.key
+      services.api.kafka.sasl.enabled: true
+      services.api.kafka.sasl.userSecret: external-kafka-auth
+      services.api.kafka.sasl.passwordSecret: external-kafka-auth
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SASL_SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SSL_CERT
+          value: /etc/ssl/kafka/client-cert/tls.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SSL_KEY
+          value: /etc/ssl/kafka/client-key/tls.key
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 8
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-ca
+            secret:
+              secretName: external-kafka-ca
+              items:
+                - key: root.crt
+                  path: ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-cert
+            secret:
+              secretName: external-kafka-client
+              items:
+                - key: client.crt
+                  path: tls.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-key
+            secret:
+              secretName: external-kafka-client
+              items:
+                - key: client.key
+                  path: tls.key
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: derives TLS and SASL from an explicit securityProtocol
+    set:
+      services.api.kafka.securityProtocol: SASL_SSL
+      services.api.kafka.tls.caCertSecret: external-kafka-ca
+      services.api.kafka.sasl.userSecret: external-kafka-auth
+      services.api.kafka.sasl.passwordSecret: external-kafka-auth
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SASL_SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-ca
+            secret:
+              secretName: external-kafka-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: fails when securityProtocol contradicts explicit TLS/SASL booleans
+    set:
+      services.api.kafka.securityProtocol: SASL_SSL
+      services.api.kafka.tls.enabled: false
+      services.api.kafka.sasl.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.securityProtocol=SASL_SSL contradicts the effective TLS/SASL settings (expected PLAINTEXT)"
+
+  - it: fails when external TLS has no CA Secret
+    set:
+      services.api.kafka.tls.enabled: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.tls.caCertSecret is required when tls.enabled=true for an external Kafka connection"
+
+  - it: fails when external TLS provides only a client certificate
+    set:
+      services.api.kafka.tls.enabled: true
+      services.api.kafka.tls.caCertSecret: external-kafka-ca
+      services.api.kafka.tls.certSecret: external-kafka-client
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.tls.certSecret and services.api.kafka.tls.keySecret must be provided together as a client certificate/key pair"
+
+  - it: fails when external SASL has no user Secret
+    set:
+      services.api.kafka.sasl.enabled: true
+      services.api.kafka.sasl.passwordSecret: external-kafka-auth
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.sasl.userSecret is required when sasl.enabled=true for an external Kafka connection"
+
+  - it: fails when external SASL has no password Secret
+    set:
+      services.api.kafka.sasl.enabled: true
+      services.api.kafka.sasl.userSecret: external-kafka-auth
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.sasl.passwordSecret is required when sasl.enabled=true for an external Kafka connection"
+
+  - it: fails on unsupported SASL mechanism
+    set:
+      services.api.kafka.sasl.enabled: true
+      services.api.kafka.sasl.mechanism: GSSAPI
+      services.api.kafka.sasl.userSecret: external-kafka-auth
+      services.api.kafka.sasl.passwordSecret: external-kafka-auth
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.sasl.mechanism must be one of PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 (got GSSAPI)"
+
+  - it: fails when TLS fields are set while TLS is disabled
+    set:
+      services.api.kafka.tls.caCertSecret: external-kafka-ca
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.tls fields require tls.enabled=true (or derived TLS from kafka.cluster.tls.enabled)"
+
+  - it: fails when SASL fields are set while SASL is disabled
+    set:
+      services.api.kafka.sasl.userSecret: external-kafka-auth
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.sasl fields require sasl.enabled=true (or derived SASL from kafka.cluster.auth.type=scram)"
+
+  - it: fails on invalid TLS Secret name
+    set:
+      services.api.kafka.tls.enabled: true
+      services.api.kafka.tls.caCertSecret: Bad_Secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.tls.caCertSecret must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_Secret)"
+
+  - it: fails on invalid SASL key
+    set:
+      services.api.kafka.sasl.enabled: true
+      services.api.kafka.sasl.userSecret: external-kafka-auth
+      services.api.kafka.sasl.userKey: bad/key
+      services.api.kafka.sasl.passwordSecret: external-kafka-auth
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.sasl.userKey must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got bad/key)"
+
+---
+suite: kafka service binding managed Strimzi
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  kafka.cluster.enabled: true
+  kafka.cluster.provider: strimzi
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: derives the Strimzi plaintext bootstrap and leaves auth disabled
+    set:
+      services.api.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_BOOTSTRAP_SERVERS
+          value: test-release-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9092
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: PLAINTEXT
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 2
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: derives Strimzi CA, SCRAM credentials, and TLS mounts
+    set:
+      kafka.cluster.name: custom
+      global.clusterDomain: example.internal
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.auth.type: scram
+      services.api.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_BOOTSTRAP_SERVERS
+          value: custom-kafka-bootstrap.test-ns.svc.example.internal:9093
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SASL_SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SASL_MECHANISM
+          value: SCRAM-SHA-512
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SSL_CA_CERT
+          value: /etc/ssl/kafka/ca/ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: stringData.user
+          value: test-release-kafka-user
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-binding-auth
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 6
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: KAFKA_SASL_USERNAME
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.name
+          value: test-release-kafka-binding-auth
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.key
+          value: user
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[5].name
+          value: KAFKA_SASL_PASSWORD
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[5].valueFrom.secretKeyRef.name
+          value: test-release-kafka-user
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[5].valueFrom.secretKeyRef.key
+          value: password
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-ca
+            secret:
+              secretName: custom-cluster-ca-cert
+              items:
+                - key: ca.crt
+                  path: ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: derives cert-manager CA and client certificate mounts when clientAuth is enabled
+    set:
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+      services.api.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SSL_CERT
+          value: /etc/ssl/kafka/client-cert/tls.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SSL_KEY
+          value: /etc/ssl/kafka/client-key/tls.key
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 5
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-ca
+            secret:
+              secretName: test-release-kafka-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-cert
+            secret:
+              secretName: test-release-kafka-client-tls
+              items:
+                - key: tls.crt
+                  path: tls.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-key
+            secret:
+              secretName: test-release-kafka-client-tls
+              items:
+                - key: tls.key
+                  path: tls.key
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: derives SASL_PLAINTEXT for a plaintext Strimzi cluster with SCRAM
+    set:
+      kafka.cluster.auth.type: scram
+      services.api.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SASL_PLAINTEXT
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - notExists:
+          path: data.KAFKA_SSL_CA_CERT
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+
+  - it: derives SSL for a TLS-only Strimzi cluster without authentication
+    set:
+      kafka.cluster.tls.enabled: true
+      services.api.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - notExists:
+          path: data.KAFKA_SASL_MECHANISM
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+
+  - it: accepts explicit overrides that match the managed cluster derivation
+    set:
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.auth.type: scram
+      services.api.kafka:
+        bootstrapServers:
+          - test-release-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9093
+        securityProtocol: SASL_SSL
+        tls:
+          enabled: true
+        sasl:
+          enabled: true
+          mechanism: SCRAM-SHA-512
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SASL_SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+
+  - it: rejects an explicit bootstrapServers override that contradicts the managed cluster
+    set:
+      services.api.kafka.bootstrapServers:
+        - other-kafka:9092
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.bootstrapServers must not contradict kafka.cluster.enabled=true (derived: test-release-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9092)"
+
+  - it: rejects disabling TLS for a TLS-enabled managed cluster
+    set:
+      kafka.cluster.tls.enabled: true
+      services.api.kafka.tls.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.tls.enabled=false contradicts kafka.cluster.tls.enabled=true — a service binding cannot change the managed cluster's TLS listener"
+
+  - it: rejects disabling SASL for a SCRAM-managed cluster
+    set:
+      kafka.cluster.auth.type: scram
+      services.api.kafka.sasl.enabled: false
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.sasl.enabled=false contradicts kafka.cluster.auth.type=scram — set kafka.cluster.auth.type or remove the override"
+
+  - it: rejects a SASL mechanism that contradicts managed SCRAM
+    set:
+      kafka.cluster.auth.type: scram
+      services.api.kafka.sasl.mechanism: SCRAM-SHA-256
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.sasl.mechanism=SCRAM-SHA-256 contradicts the chart-managed SCRAM-SHA-512 user"
+
+  - it: rejects a securityProtocol that contradicts managed TLS/SASL
+    set:
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.auth.type: scram
+      services.api.kafka.securityProtocol: SSL
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.securityProtocol=SSL contradicts the effective TLS/SASL settings (expected SASL_SSL)"
+
+  - it: rejects a CA Secret that contradicts the managed cluster
+    set:
+      kafka.cluster.tls.enabled: true
+      services.api.kafka.tls.caCertSecret: other-ca
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.tls.caCertSecret=other-ca contradicts the chart-managed Kafka CA Secret test-release-kafka-cluster-ca-cert"
+
+---
+suite: kafka service binding managed Redpanda
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  kafka.cluster.enabled: true
+  kafka.cluster.provider: redpanda
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: derives the Redpanda plaintext endpoint on the Kafka API port
+    set:
+      services.api.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_BOOTSTRAP_SERVERS
+          value: test-release-kafka.test-ns.svc.cluster.local:9093
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: PLAINTEXT
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+
+  - it: derives Redpanda TLS CA and SCRAM credentials
+    set:
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.auth.type: scram
+      kafka.cluster.redpanda.sasl.secretRef: redpanda-superusers
+      services.api.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_BOOTSTRAP_SERVERS
+          value: test-release-kafka.test-ns.svc.cluster.local:9093
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SASL_SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: stringData.user
+          value: test-release-kafka-user
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-binding-auth
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-ca
+            secret:
+              secretName: test-release-kafka-default-cert
+              items:
+                - key: ca.crt
+                  path: ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: derives cert-manager CA and client certs for Redpanda mTLS
+    set:
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.tls.certManager.enabled: true
+      kafka.cluster.tls.certManager.clientAuth: true
+      services.api.kafka: {}
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-ca
+            secret:
+              secretName: test-release-kafka-ca
+              items:
+                - key: ca.crt
+                  path: ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-cert
+            secret:
+              secretName: test-release-kafka-client-tls
+              items:
+                - key: tls.crt
+                  path: tls.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: derives SASL_PLAINTEXT for plaintext Redpanda with SCRAM
+    set:
+      kafka.cluster.auth.type: scram
+      kafka.cluster.redpanda.sasl.secretRef: redpanda-superusers
+      services.api.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SASL_PLAINTEXT
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+
+  - it: derives SSL for TLS-only Redpanda without authentication
+    set:
+      kafka.cluster.tls.enabled: true
+      services.api.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+
+---
+suite: kafka service binding topics and sources
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  services.worker.image.repository: test/worker
+  kafka.cluster.enabled: true
+  kafka.cluster.topics.create: false
+  kafka.topics.outgoing-events:
+    topic: outgoing-events
+  kafka.topics.audit-events:
+    topic: audit-events
+  kafka.sources.incoming-events:
+    topic: incoming-events
+    sink: api
+    dlq.enabled: false
+  kafka.sources.other-events:
+    topic: other-events
+    sink: worker
+    dlq.enabled: false
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: exposes publish and relevant source topics deterministically
+    set:
+      services.api.kafka.envNames.topics.outgoing-events: KAFKA_TOPIC_OUTGOING
+      services.api.kafka.envNames.topics.audit-events: KAFKA_TOPIC_AUDIT
+      services.api.kafka.envNames.sources.incoming-events: KAFKA_TOPIC_INCOMING
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 5
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: KAFKA_TOPIC_AUDIT
+      - equal:
+          path: spec.template.spec.containers[0].env[2].value
+          value: audit-events
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: KAFKA_TOPIC_OUTGOING
+      - equal:
+          path: spec.template.spec.containers[0].env[3].value
+          value: outgoing-events
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: KAFKA_TOPIC_INCOMING
+      - equal:
+          path: spec.template.spec.containers[0].env[4].value
+          value: incoming-events
+      - notExists:
+          path: spec.template.spec.containers[0].env[5]
+
+  - it: skips topic env targets set to empty string
+    set:
+      services.api.kafka.envNames.topics.outgoing-events: ""
+      services.api.kafka.envNames.sources.incoming-events: KAFKA_TOPIC_INCOMING
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: KAFKA_TOPIC_INCOMING
+
+  - it: defaults a publish topic name to its map key when topic is omitted
+    set:
+      kafka.topics.defaulted:
+        partitions: 1
+      services.api.kafka.envNames.topics.defaulted: KAFKA_TOPIC_DEFAULTED
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: KAFKA_TOPIC_DEFAULTED
+      - equal:
+          path: spec.template.spec.containers[0].env[2].value
+          value: defaulted
+
+  - it: respects existing env entries for topic variables
+    set:
+      services.api.env:
+        - name: KAFKA_TOPIC_INCOMING
+          value: override-topic
+      services.api.kafka.envNames.sources.incoming-events: KAFKA_TOPIC_INCOMING
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: KAFKA_BOOTSTRAP_SERVERS
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: KAFKA_TOPIC_INCOMING
+      - equal:
+          path: spec.template.spec.containers[0].env[2].value
+          value: override-topic
+
+  - it: fails when a topic env references an undefined publish topic
+    set:
+      services.api.kafka.envNames.topics.missing: KAFKA_TOPIC_MISSING
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames.topics.missing references a topic that is not defined in kafka.topics"
+
+  - it: fails when a source env references an undefined source
+    set:
+      services.api.kafka.envNames.sources.missing: KAFKA_TOPIC_MISSING
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames.sources.missing references a source that is not defined in kafka.sources"
+
+  - it: fails when a source does not sink to the bound service
+    set:
+      services.api.kafka.envNames.sources.other-events: KAFKA_TOPIC_OTHER
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames.sources.other-events references source 'other-events' which does not sink to service 'api'"
+
+  - it: fails when a topic env target duplicates a fixed env target
+    set:
+      services.api.kafka.envNames.topics.outgoing-events: KAFKA_BOOTSTRAP_SERVERS
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames contains duplicate target KAFKA_BOOTSTRAP_SERVERS"
+
+  - it: fails when a topic env target is not a string
+    set:
+      services.api.kafka.envNames.topics.outgoing-events: 123
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.kafka.envNames.topics.outgoing-events must be a valid environment variable name (got 123)"
+
+---
+suite: kafka service binding workload and mode variants
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+release:
+  name: test-release
+  namespace: test-ns
+tests:
+  - it: injects env, credentials, and TLS mounts into a Deployment workload
+    set:
+      services.api.workload.type: Deployment
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.auth.type: scram
+      services.api.kafka: {}
+    documentIndex: 0
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: KAFKA_BOOTSTRAP_SERVERS
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.name
+          value: test-release-kafka-binding-auth
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-ca
+            secret:
+              secretName: test-release-kafka-cluster-ca-cert
+              items:
+                - key: ca.crt
+                  path: ca.crt
+
+  - it: injects ConfigMap and credential Secret refs in envFrom mode without duplicating existing refs
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.tls.enabled: true
+      kafka.cluster.auth.type: scram
+      services.api.envFrom:
+        - configMapRef:
+            name: test-release-kafka-connection
+      services.api.kafka.mode: envFrom
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].envFrom
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].configMapRef.name
+          value: test-release-kafka-connection
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
+          value: test-release-kafka-binding-auth
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[2].secretRef.name
+          value: test-release-kafka-user
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kafka-tls-ca
+            secret:
+              secretName: test-release-kafka-cluster-ca-cert
+              items:
+                - key: ca.crt
+                  path: ca.crt
+
+  - it: still injects topic env vars in envFrom mode
+    set:
+      kafka.cluster.enabled: true
+      kafka.cluster.topics.create: false
+      kafka.topics.outgoing:
+        topic: outgoing
+      services.api.kafka:
+        mode: envFrom
+        envNames:
+          topics:
+            outgoing: KAFKA_TOPIC_OUTGOING
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: KAFKA_TOPIC_OUTGOING
+      - equal:
+          path: spec.template.spec.containers[0].env[0].value
+          value: outgoing
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].configMapRef.name
+          value: test-release-kafka-connection
+
+  - it: derives per-service ConfigMaps when two bindings resolve differently
+    set:
+      services.worker.image.repository: test/worker
+      services.api.kafka:
+        tls:
+          enabled: true
+          caCertSecret: api-ca
+      services.worker.kafka: {}
+    asserts:
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: SSL
+        documentSelector:
+          path: metadata.name
+          value: test-release-kafka-connection
+      - equal:
+          path: data.KAFKA_SECURITY_PROTOCOL
+          value: PLAINTEXT
+        documentSelector:
+          path: metadata.name
+          value: test-release-worker-kafka-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: test-release-worker-kafka-connection
+        documentSelector:
+          path: metadata.name
+          value: test-release-worker
