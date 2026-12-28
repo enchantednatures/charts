@@ -731,6 +731,32 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         mutate(["lakehouse", "gravitino", "iceberg", "port"], 70000),
         "is greater than the maximum of 65535",
     ),
+    (
+        "service dragonfly binding rejects unknown field",
+        mutate(["services", "api", "dragonfly"], {"unexpected": True}),
+        "Additional properties are not allowed",
+    ),
+    (
+        "service dragonfly binding rejects invalid mode",
+        mutate(["services", "api", "dragonfly"], {"mode": "volume"}),
+        "is not one of",
+    ),
+    (
+        "service dragonfly binding rejects unknown envNames field",
+        mutate(
+            ["services", "api", "dragonfly"],
+            {"envNames": {"caCert": "CA_CERT"}},
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "service dragonfly binding rejects inline credentials",
+        mutate(
+            ["services", "api", "dragonfly"],
+            {"password": "inline"},
+        ),
+        "Additional properties are not allowed",
+    ),
 ]
 
 # (description, values) pairs that must validate.
@@ -1010,6 +1036,30 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
                     "clientAuth": True,
                 },
             },
+        ),
+    ),
+    (
+        "service dragonfly env binding",
+        mutate(
+            ["services", "api", "dragonfly"],
+            {
+                "mode": "env",
+                "configMapName": "external-dragonfly-connection",
+                "envNames": {
+                    "host": "DRAGONFLY_HOST",
+                    "port": "DRAGONFLY_PORT",
+                    "tls": "DRAGONFLY_TLS",
+                    "password": "DRAGONFLY_PASSWORD",
+                    "clientCaCert": "DRAGONFLY_CLIENT_CA_CERT",
+                },
+            },
+        ),
+    ),
+    (
+        "service dragonfly envFrom binding with skip",
+        mutate(
+            ["services", "api", "dragonfly"],
+            {"mode": "envFrom", "envNames": {"host": "", "password": ""}},
         ),
     ),
 ]

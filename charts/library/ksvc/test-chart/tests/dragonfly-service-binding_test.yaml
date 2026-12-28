@@ -1,0 +1,577 @@
+suite: dragonfly service binding (Knative)
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  dragonfly.enabled: true
+  dragonfly.authentication.passwordFromSecret.name: cache-auth
+  dragonfly.authentication.passwordFromSecret.key: password
+  dragonfly.authentication.clientCaCertSecret.name: cache-client-ca
+  dragonfly.authentication.clientCaCertSecret.key: ca.crt
+  dragonfly.tls.secretName: cache-tls
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: renders no connection ConfigMap when no service binds
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isNull:
+          path: spec.template.spec.containers[0].env
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: renders the connection ConfigMap and default env refs
+    set:
+      services.api.dragonfly: {}
+    asserts:
+      - hasDocuments:
+          count: 3
+      - isKind:
+          of: ConfigMap
+        documentSelector:
+          path: metadata.name
+          value: test-release-dragonfly-connection
+      - equal:
+          path: data.DRAGONFLY_HOST
+          value: test-release-dragonfly.test-ns.svc.cluster.local
+        documentSelector:
+          path: metadata.name
+          value: test-release-dragonfly-connection
+      - equal:
+          path: data.DRAGONFLY_PORT
+          value: "6379"
+        documentSelector:
+          path: metadata.name
+          value: test-release-dragonfly-connection
+      - equal:
+          path: data.DRAGONFLY_TLS
+          value: "true"
+        documentSelector:
+          path: metadata.name
+          value: test-release-dragonfly-connection
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 5
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: DRAGONFLY_HOST
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: test-release-dragonfly-connection
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: DRAGONFLY_HOST
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: DRAGONFLY_PORT
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: DRAGONFLY_TLS
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: DRAGONFLY_PASSWORD
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.name
+          value: cache-auth
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.key
+          value: password
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: DRAGONFLY_CLIENT_CA_CERT
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.name
+          value: cache-client-ca
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.key
+          value: ca.crt
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - notExists:
+          path: spec.template.spec.containers[0].env[5]
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: derives host and ConfigMap name from overrides and serviceSpec.name
+    set:
+      global.fullnameOverride: custom-app
+      dragonfly.serviceSpec.name: custom-cache-service
+      global.clusterDomain: cluster.internal
+      services.api.dragonfly: {}
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-app-dragonfly-connection
+        documentSelector:
+          path: kind
+          value: ConfigMap
+      - equal:
+          path: data.DRAGONFLY_HOST
+          value: custom-cache-service.test-ns.svc.cluster.internal
+        documentSelector:
+          path: kind
+          value: ConfigMap
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: custom-app-dragonfly-connection
+        documentSelector:
+          path: kind
+          value: Service
+
+  - it: honors custom envNames and skips empty targets
+    set:
+      services.api.dragonfly:
+        envNames:
+          host: CACHE_HOST
+          port: ""
+          tls: CACHE_TLS
+          password: ""
+          clientCaCert: CACHE_CA
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: CACHE_HOST
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: DRAGONFLY_HOST
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: CACHE_TLS
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: DRAGONFLY_TLS
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: CACHE_CA
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.name
+          value: cache-client-ca
+
+  - it: prepends generated env and keeps existing conflicts
+    set:
+      services.api.env:
+        - name: DRAGONFLY_PASSWORD
+          value: existing-password
+        - name: DERIVED_CACHE
+          value: "$(DRAGONFLY_HOST):$(DRAGONFLY_PORT)"
+      services.api.dragonfly: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 6
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: DRAGONFLY_HOST
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: DRAGONFLY_PORT
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: DRAGONFLY_TLS
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: DRAGONFLY_CLIENT_CA_CERT
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: DRAGONFLY_PASSWORD
+      - equal:
+          path: spec.template.spec.containers[0].env[4].value
+          value: existing-password
+      - equal:
+          path: spec.template.spec.containers[0].env[5].name
+          value: DERIVED_CACHE
+
+  - it: skips credential vars when auth and client CA are not configured
+    set:
+      dragonfly.authentication.passwordFromSecret.name: ""
+      dragonfly.authentication.clientCaCertSecret.name: ""
+      dragonfly.tls.secretName: ""
+      services.api.dragonfly: {}
+    asserts:
+      - equal:
+          path: data.DRAGONFLY_TLS
+          value: "false"
+        documentSelector:
+          path: kind
+          value: ConfigMap
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 3
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: DRAGONFLY_HOST
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: DRAGONFLY_PORT
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: DRAGONFLY_TLS
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: reports TLS true when cert-manager issues the Dragonfly certificate
+    set:
+      dragonfly.tls.secretName: ""
+      dragonfly.tls.certManager.enabled: true
+      dragonfly.tls.certManager.issuerRef.name: my-issuer
+      services.api.dragonfly:
+        envNames:
+          password: ""
+          clientCaCert: ""
+    asserts:
+      - equal:
+          path: data.DRAGONFLY_TLS
+          value: "true"
+        documentSelector:
+          path: kind
+          value: ConfigMap
+      - isKind:
+          of: Certificate
+        documentSelector:
+          path: metadata.name
+          value: test-release-dragonfly-server-cert
+
+  - it: skips client CA by default when TLS is disabled
+    set:
+      dragonfly.tls.secretName: ""
+      services.api.dragonfly: {}
+    asserts:
+      - equal:
+          path: data.DRAGONFLY_TLS
+          value: "false"
+        documentSelector:
+          path: kind
+          value: ConfigMap
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 4
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: DRAGONFLY_PASSWORD
+        documentSelector:
+          path: metadata.name
+          value: test-release-api
+
+  - it: renders envFrom refs and deduplicates existing refs
+    set:
+      services.api.envFrom:
+        - secretRef:
+            name: cache-auth
+      services.api.dragonfly:
+        mode: envFrom
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].envFrom
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].secretRef.name
+          value: cache-auth
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].secretRef.name
+          value: cache-client-ca
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[2].configMapRef.name
+          value: test-release-dragonfly-connection
+      - isNull:
+          path: spec.template.spec.containers[0].env
+
+  - it: supports an explicit external ConfigMap name
+    set:
+      services.api.dragonfly:
+        configMapName: external-dragonfly-config
+        envNames:
+          host: CACHE_HOST
+          port: ""
+          tls: ""
+          password: ""
+          clientCaCert: ""
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: external-dragonfly-config
+
+---
+suite: dragonfly service binding (Deployment)
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  services.api.workload.type: Deployment
+  dragonfly.enabled: true
+  dragonfly.authentication.passwordFromSecret.name: cache-auth
+  dragonfly.tls.secretName: cache-tls
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: injects connection metadata and password into a Deployment
+    set:
+      services.api.dragonfly:
+        mode: env
+        envNames:
+          host: DRAGONFLY_HOST
+          port: DRAGONFLY_PORT
+          tls: DRAGONFLY_TLS
+          password: DRAGONFLY_PASSWORD
+          clientCaCert: ""
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 4
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: test-release-dragonfly-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: DRAGONFLY_PORT
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.configMapKeyRef.key
+          value: DRAGONFLY_TLS
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.name
+          value: cache-auth
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.key
+          value: password
+
+  - it: injects envFrom refs into a Deployment
+    set:
+      services.api.dragonfly:
+        mode: envFrom
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].secretRef.name
+          value: cache-auth
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].configMapRef.name
+          value: test-release-dragonfly-connection
+
+---
+suite: dragonfly service binding validation
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  dragonfly.enabled: true
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: fails when dragonfly is disabled
+    set:
+      dragonfly.enabled: false
+      services.api.dragonfly: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly requires dragonfly.enabled=true"
+
+  - it: fails for an invalid mode
+    set:
+      services.api.dragonfly:
+        mode: volume
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.mode must be one of envFrom, env (got volume)"
+
+  - it: fails for an invalid ConfigMap name
+    set:
+      services.api.dragonfly:
+        configMapName: Bad_ConfigMap
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.configMapName must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_ConfigMap)"
+
+  - it: fails for an invalid environment variable name
+    set:
+      services.api.dragonfly:
+        envNames:
+          host: "BAD-NAME"
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.envNames.host must be a valid environment variable name (got BAD-NAME)"
+
+  - it: fails for duplicate environment variable targets
+    set:
+      services.api.dragonfly:
+        envNames:
+          host: SAME_NAME
+          port: SAME_NAME
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.envNames contains duplicate target SAME_NAME"
+
+  - it: fails when all env targets are skipped in env mode
+    set:
+      services.api.dragonfly:
+        mode: env
+        envNames:
+          host: ""
+          port: ""
+          tls: ""
+          password: ""
+          clientCaCert: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.envNames must set at least one variable name when mode=env"
+
+  - it: rejects unknown binding fields and inline credentials
+    set:
+      services.api.dragonfly:
+        password: inline-secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.password is not a supported field (allowed: mode, configMapName, envNames) — inline credentials are not supported; configure dragonfly.authentication secrets and reference them through the binding"
+
+  - it: rejects unknown envNames fields
+    set:
+      services.api.dragonfly:
+        envNames:
+          caCert: CA_CERT
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.envNames.caCert is not a supported field (allowed: host, port, tls, password, clientCaCert)"
+
+  - it: fails when the binding is not a map
+    set:
+      services.api.dragonfly: bad
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly must be a map (got bad)"
+
+  - it: fails when envNames is not a map
+    set:
+      services.api.dragonfly.envNames: bad
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.envNames must be a map (got bad)"
+
+  - it: fails when password is requested but authentication is disabled
+    set:
+      services.api.dragonfly:
+        envNames:
+          password: DRAGONFLY_PASSWORD
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.envNames.password is set but dragonfly.authentication.passwordFromSecret.name is empty — configure a password Secret or set envNames.password to \"\" to skip it"
+
+  - it: fails when client CA is requested but TLS is disabled
+    set:
+      dragonfly.authentication.clientCaCertSecret.name: cache-client-ca
+      services.api.dragonfly:
+        envNames:
+          clientCaCert: DRAGONFLY_CLIENT_CA_CERT
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.envNames.clientCaCert is set but dragonfly TLS is disabled — configure dragonfly.tls.secretName or dragonfly.tls.certManager.enabled, or set envNames.clientCaCert to \"\" to skip it"
+
+  - it: fails when client CA is requested but no client CA Secret is configured
+    set:
+      dragonfly.tls.secretName: cache-tls
+      services.api.dragonfly:
+        envNames:
+          clientCaCert: DRAGONFLY_CLIENT_CA_CERT
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.dragonfly.envNames.clientCaCert is set but dragonfly.authentication.clientCaCertSecret.name is empty — configure a client CA Secret or set envNames.clientCaCert to \"\" to skip it"
+
+  - it: fails for an invalid password Secret name
+    set:
+      dragonfly.authentication.passwordFromSecret.name: Bad_Secret
+      services.api.dragonfly: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "dragonfly.authentication.passwordFromSecret.name must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_Secret)"
+
+  - it: fails for an invalid client CA Secret key
+    set:
+      dragonfly.tls.secretName: cache-tls
+      dragonfly.authentication.clientCaCertSecret.name: cache-client-ca
+      dragonfly.authentication.clientCaCertSecret.key: "bad key"
+      services.api.dragonfly: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "dragonfly.authentication.clientCaCertSecret.key must be a valid Kubernetes Secret key (alphanumeric, '-', '_', or '.', max 253 characters) (got bad key)"
+
+  - it: fails when cert-manager TLS is enabled without an issuer
+    set:
+      dragonfly.tls.secretName: ""
+      dragonfly.tls.certManager.enabled: true
+      services.api.dragonfly: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "dragonfly.tls.certManager: issuerRef.name must be set (locally or via global.certManager.issuerRef.name) when certManager is enabled — an empty issuerRef produces an invalid Certificate"

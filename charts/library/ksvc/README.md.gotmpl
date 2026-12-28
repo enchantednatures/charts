@@ -20,10 +20,10 @@ Consumer Chart
               ├── Validators (sink refs, required fields)
               ├── Per-service loop (services map)
               │     ├── Knative Service (default)
-              │     │     ├── Object-bucket env/envFrom binding (opt-in)
+              │     │     ├── Object-bucket, Dragonfly, and lakehouse env/envFrom bindings (opt-in)
               │     │     └── Flagger Canary (opt-in)
               │     └── Deployment workload (workload.type: Deployment, opt-in)
-              │           ├── apps/v1 Deployment (object-bucket binding, opt-in)
+              │           ├── apps/v1 Deployment (object-bucket, Dragonfly, and lakehouse bindings, opt-in)
               │           ├── core/v1 Service
               │           └── PodDisruptionBudget (opt-in)
               ├── Kafka Broker (kafka.broker.enabled, opt-in)
@@ -44,6 +44,7 @@ Consumer Chart
                     ├── KafkaTopic/Topic for bucket notifications and publish topics (managed Kafka, opt-in)
                     ├── CNPG Cluster, Pooler, Backup, ObjectStore, PodMonitor, Alerts
                     ├── Dragonfly
+                    ├── Dragonfly connection ConfigMap (opt-in service binding)
                     └── Gravitino Deployment, Service, ConfigMaps, optional PDB (lakehouse.gravitino.enabled, opt-in)
 ```
 
@@ -66,6 +67,7 @@ Consumer Chart
 | PingSource | `<release>-<source-key>-ping-source` (per `pingsources` entry) |
 | CNPG Cluster | `<release>` (global) |
 | Dragonfly | `<release>` (global) |
+| Dragonfly connection ConfigMap (opt-in) | `<release>-dragonfly-connection` |
 | Gravitino Deployment / Service / PDB (opt-in) | `<release>-gravitino` (global) |
 | Gravitino server ConfigMap (opt-in) | `<release>-gravitino-config` |
 | Gravitino connection ConfigMap (opt-in) | `<release>-gravitino-connection` |
@@ -91,7 +93,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
     ```yaml
     dependencies:
       - name: ksvc
-        version: 2.7.0
+        version: 2.8.0
         repository: oci://ghcr.io/enchantednatures/charts
     ```
 
@@ -130,6 +132,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
 | **PingSource** | PingSource (per entry in `pingsources`) | Per-source |
 | **PostgreSQL** | Cluster, Pooler, ObjectStore, ScheduledBackup, PodMonitor, PrometheusRule | Global |
 | **DragonflyDB** | Dragonfly | Global |
+| **Dragonfly connection binding (opt-in)** | Connection ConfigMap + env/envFrom entries on the referenced Knative Service or Deployment | Per-service |
 | **Gravitino/Iceberg (opt-in)** | Deployment, Service, server ConfigMap, connection ConfigMap, optional PodDisruptionBudget | Global |
 | **Object Buckets (opt-in)** | ObjectBucketClaim (per entry in `objectBuckets`) | Global |
 | **App bucket access (opt-in)** | Env/envFrom entries on the referenced Knative Service or Deployment | Per-service |
@@ -148,6 +151,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 | Deployment workload (`workload.type: Deployment`) | Stable | Follows the versioning policy. |
 | PostgreSQL (CloudNativePG) | Stable | Follows the versioning policy. |
 | Dragonfly | Stable | Follows the versioning policy. |
+| Dragonfly service binding (`services.<key>.dragonfly`) | Experimental | Chart-managed connection ConfigMap, Secret-backed credentials, and render-time auth/TLS validation. |
 | Lakehouse Gravitino (`lakehouse.gravitino`) | Experimental | First cut: external JDBC metastore/catalog only, no Iceberg REST auth wiring or service binding yet. |
 | Flagger canary | Stable | Follows the versioning policy. |
 | Object buckets (`objectBuckets`) | Stable | Follows the versioning policy. |
@@ -165,7 +169,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 
 > **Schema validation note:** Helm does **not** validate a library chart's `values.schema.json` against consumer values passed through the loader — the schema above `ksvc`'s own install only. Render-time checks enforced by `_validators.tpl` (required fields, cross-references, cert-manager issuers) are the true enforcement; CI validates example values against this schema. If a "required" check matters, also rely on the validator behavior.
 >
-> Scaling and replica/instance counts are also enforced at render time by `_validators.tpl`: service scaling (`minScale`, `maxScale`, `target`, `containerConcurrency`, `timeoutSeconds`), postgres instances (1–16), pooler instances (≥ 1), Dragonfly replicas (1–16), and Gravitino replicas (1–16), ports, probes, PDB bounds, required JDBC URLs/Secret refs, and the `objectBuckets` warehouse reference. The Dragonfly PDB rules are checked too: `minAvailable` and `maxUnavailable` are mutually exclusive (setting both non-zero now fails rendering) and `minAvailable` must be `<= replicas`. The Gravitino PDB follows the same mutual-exclusion rule and requires exactly one bound when enabled.
+> Scaling and replica/instance counts are also enforced at render time by `_validators.tpl`: service scaling (`minScale`, `maxScale`, `target`, `containerConcurrency`, `timeoutSeconds`), postgres instances (1–16), pooler instances (≥ 1), Dragonfly replicas (1–16), and Gravitino replicas (1–16), ports, probes, PDB bounds, required JDBC URLs/Secret refs, and the `objectBuckets` warehouse reference. The Dragonfly PDB rules are checked too: `minAvailable` and `maxUnavailable` are mutually exclusive (setting both non-zero now fails rendering) and `minAvailable` must be `<= replicas`. The Gravitino PDB follows the same mutual-exclusion rule and requires exactly one bound when enabled. Dragonfly service bindings require `dragonfly.enabled`, validate ConfigMap/Secret/env names and duplicate targets, reject unknown fields and inline credentials, and fail when the binding requests a password while authentication is disabled, or a client CA while TLS or the client CA Secret is not configured.
 
 The table below is generated from [`values.yaml`](values.yaml) by
 [helm-docs](https://github.com/norwoodj/helm-docs) — do not edit it by hand,
@@ -551,6 +555,41 @@ pingsources:
     timezone: "UTC"
     data: '{"hello":"world"}'
 ```
+
+## Dragonfly Cache Connection Binding (Experimental)
+
+Set `services.<key>.dragonfly` to wire a Knative Service or Deployment to the chart-managed Dragonfly cache without hand-writing the release-derived host, port, TLS mode, or authentication Secret keys:
+
+```yaml
+dragonfly:
+  enabled: true
+  authentication:
+    passwordFromSecret:
+      name: cache-auth
+      key: password
+    clientCaCertSecret:
+      name: cache-client-ca
+      key: ca.crt
+  tls:
+    secretName: cache-tls
+
+services:
+  api:
+    dragonfly:
+      mode: env
+      envNames:
+        host: DRAGONFLY_HOST
+        port: DRAGONFLY_PORT
+        tls: DRAGONFLY_TLS
+        password: DRAGONFLY_PASSWORD
+        clientCaCert: DRAGONFLY_CLIENT_CA_CERT
+```
+
+When at least one service binds, the chart renders `<release>-dragonfly-connection` (respecting `global.fullnameOverride` and `dragonfly.serviceSpec.name`) with non-secret keys `DRAGONFLY_HOST`, `DRAGONFLY_PORT` (`6379`), and `DRAGONFLY_TLS` (`"true"` when `dragonfly.tls.secretName` is set or `dragonfly.tls.certManager.enabled` is true, otherwise `"false"`). Services without a `dragonfly` binding render exactly as before and no connection ConfigMap is added.
+
+The default `mode: env` injects host, port, and TLS flag from the ConfigMap via `configMapKeyRef`, plus the password and optional client CA certificate from `dragonfly.authentication.passwordFromSecret` and `dragonfly.authentication.clientCaCertSecret` via `secretKeyRef`. Inline credentials are rejected. Generated variables are placed before existing `services.<key>.env` entries so dependent `$(VAR)` references expand, and an existing `env` entry with the same target name wins. Any target set to `""` is skipped; password and client CA targets default to `DRAGONFLY_PASSWORD` and `DRAGONFLY_CLIENT_CA_CERT` only when the corresponding Secret (and TLS for the client CA) is configured. `mode: envFrom` adds Secret refs for the configured auth Secrets plus a ConfigMap ref for the connection metadata (deduplicating existing refs).
+
+The binding requires `dragonfly.enabled: true`. Render-time validation fails when `envNames.password` requests a password but `dragonfly.authentication.passwordFromSecret.name` is empty, when `envNames.clientCaCert` requests a client CA but TLS is disabled or `dragonfly.authentication.clientCaCertSecret.name` is empty, for invalid ConfigMap/Secret/env names and duplicate targets, for missing cert-manager issuer settings, and for unknown binding fields. `configMapName` can override the chart-managed connection ConfigMap name.
 
 ## Object Buckets (Ceph RGW)
 
@@ -1134,7 +1173,7 @@ The [examples/](../../../examples/) directory contains reference implementations
 *   **kafka-schema-registry** — External schema registry connection ConfigMap with placeholder auth and TLS Secret references.
 *   **kafka-publish-topics** — Managed Strimzi cluster with a service consuming `incoming-events` and publishing to a distinct `outgoing-events` topic.
 *   **generated-managed-kafka** — Values snapshot from a generated managed-Redpanda project with a Broker, Triggers, DLQ sources, and Ceph RGW bucket notifications.
-*   **dragonfly-cache** — Knative service with DragonflyDB caching, auth, TLS, and snapshots.
+*   **dragonfly-cache** — Knative service with DragonflyDB caching, auth, TLS, snapshots, and a service Dragonfly connection binding.
 *   **longrunning-websocket** — Websocket gateway as a standard Deployment workload with a ClientIP core Service, a PodDisruptionBudget, and a preStop drain delay.
 *   **object-bucket-notifications** — App-accessible Ceph RGW bucket with `envFrom` and named-env bindings, plus managed Kafka bucket notifications.
 *   **object-bucket-notifications-auth-strimzi** — Managed Strimzi Kafka cluster with SCRAM and TLS for authenticated bucket notifications.

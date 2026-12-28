@@ -7,7 +7,7 @@ description: >-
   DragonflyDB cache clusters, optional Apache Gravitino/Iceberg REST lakehouse
   catalogs, and Flagger canary releases.
 type: library
-version: 2.7.0
+version: 2.8.0
 appVersion: "1.0.0"
 kubeVersion: ">=1.28.0"
 icon: https://raw.githubusercontent.com/enchantednatures/charts/main/docs/icon.svg
@@ -31,6 +31,7 @@ annotations:
   artifacthub.io/license: MIT
   artifacthub.io/changes: |
     - kind: added
+      description: services.<key>.dragonfly connection binding with chart-managed connection ConfigMap, Secret-key credential wiring, env/envFrom modes, and render-time auth/TLS validation
       description: cert-manager-backed TLS for chart-managed Kafka clusters (Strimzi and Redpanda), including a generated CA chain
     - kind: added
       description: kafka.sources.<key>.partitions overrides managed topic partitions and shared topics preserve explicit values

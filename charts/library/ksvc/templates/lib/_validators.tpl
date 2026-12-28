@@ -373,6 +373,99 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
   {{- end -}}
 
+  {{/* dragonfly service binding validation */}}
+  {{- range $svcKey, $svc := .Values.services -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "dragonfly") -}}
+      {{- $binding := index $svc "dragonfly" -}}
+      {{- $bindingPath := printf "services.%s.dragonfly" $svcKey -}}
+      {{- if not (kindIs "map" $binding) -}}
+        {{- fail (printf "%s must be a map (got %v)" $bindingPath $binding) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $binding "path" $bindingPath "allowed" (list "mode" "configMapName" "envNames") "hint" "inline credentials are not supported; configure dragonfly.authentication secrets and reference them through the binding") -}}
+      {{- if not (and $.Values.dragonfly $.Values.dragonfly.enabled) -}}
+        {{- fail (printf "%s requires dragonfly.enabled=true" $bindingPath) -}}
+      {{- end -}}
+      {{- $mode := $binding.mode -}}
+      {{- if not (kindIs "string" $mode) -}}
+        {{- fail (printf "%s.mode must be one of envFrom, env (got %v)" $bindingPath $mode) -}}
+      {{- end -}}
+      {{- if not (has $mode (list "envFrom" "env")) -}}
+        {{- fail (printf "%s.mode must be one of envFrom, env (got %v)" $bindingPath $mode) -}}
+      {{- end -}}
+      {{- $configMapRaw := index $binding "configMapName" -}}
+      {{- if not (kindIs "string" $configMapRaw) -}}
+        {{- fail (printf "%s.configMapName must be a valid Kubernetes ConfigMap name (got %v)" $bindingPath $configMapRaw) -}}
+      {{- end -}}
+      {{- $configMapName := $configMapRaw | toString -}}
+      {{- if not $configMapName -}}
+        {{- $configMapName = include "ksvc.dragonflyConnectionName" $ -}}
+      {{- end -}}
+      {{- include "ksvc.validate.configMapName" (dict "value" $configMapName "path" (printf "%s.configMapName" $bindingPath)) -}}
+      {{- $envNames := $binding.envNames | default dict -}}
+      {{- if not (kindIs "map" $envNames) -}}
+        {{- fail (printf "%s.envNames must be a map (got %v)" $bindingPath $envNames) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $envNames "path" (printf "%s.envNames" $bindingPath) "allowed" (list "host" "port" "tls" "password" "clientCaCert")) -}}
+      {{- $seenTargets := dict -}}
+      {{- $targetCount := 0 -}}
+      {{- range $field := list "host" "port" "tls" "password" "clientCaCert" -}}
+        {{- $targetRaw := index $envNames $field -}}
+        {{- if kindIs "invalid" $targetRaw -}}{{- $targetRaw = "" -}}{{- end -}}
+        {{- if not (kindIs "string" $targetRaw) -}}
+          {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field $targetRaw) -}}
+        {{- end -}}
+        {{- $target := $targetRaw | toString -}}
+        {{- if $target -}}
+          {{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $target) -}}
+            {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field $target) -}}
+          {{- end -}}
+          {{- if hasKey $seenTargets $target -}}
+            {{- fail (printf "%s.envNames contains duplicate target %s" $bindingPath $target) -}}
+          {{- end -}}
+          {{- $_ := set $seenTargets $target true -}}
+          {{- $targetCount = add $targetCount 1 -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if and (eq $mode "env") (eq $targetCount 0) -}}
+        {{- fail (printf "%s.envNames must set at least one variable name when mode=env" $bindingPath) -}}
+      {{- end -}}
+      {{- $dfAuth := $.Values.dragonfly.authentication | default dict -}}
+      {{- if not (kindIs "map" $dfAuth) -}}{{- $dfAuth = dict -}}{{- end -}}
+      {{- $passwordRef := index $dfAuth "passwordFromSecret" | default dict -}}
+      {{- if not (kindIs "map" $passwordRef) -}}{{- $passwordRef = dict -}}{{- end -}}
+      {{- $clientCaRef := index $dfAuth "clientCaCertSecret" | default dict -}}
+      {{- if not (kindIs "map" $clientCaRef) -}}{{- $clientCaRef = dict -}}{{- end -}}
+      {{- $passwordName := $passwordRef.name | default "" | toString -}}
+      {{- $passwordKey := $passwordRef.key | default "password" | toString -}}
+      {{- $clientCaName := $clientCaRef.name | default "" | toString -}}
+      {{- $clientCaKey := $clientCaRef.key | default "ca.crt" | toString -}}
+      {{- $dfTls := $.Values.dragonfly.tls | default dict -}}
+      {{- if not (kindIs "map" $dfTls) -}}{{- $dfTls = dict -}}{{- end -}}
+      {{- $dfCertMgr := index $dfTls "certManager" | default dict -}}
+      {{- if not (kindIs "map" $dfCertMgr) -}}{{- $dfCertMgr = dict -}}{{- end -}}
+      {{- $tlsEnabled := or (ne (toString (index $dfTls "secretName" | default "")) "") (and (kindIs "map" $dfCertMgr) ($dfCertMgr.enabled | default false)) -}}
+      {{- $passwordTarget := toString (index $envNames "password" | default "") -}}
+      {{- if $passwordTarget -}}
+        {{- if not $passwordName -}}
+          {{- fail (printf "%s.envNames.password is set but dragonfly.authentication.passwordFromSecret.name is empty — configure a password Secret or set envNames.password to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $passwordName "path" "dragonfly.authentication.passwordFromSecret.name") -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $passwordKey "path" "dragonfly.authentication.passwordFromSecret.key") -}}
+      {{- end -}}
+      {{- $clientCaTarget := toString (index $envNames "clientCaCert" | default "") -}}
+      {{- if $clientCaTarget -}}
+        {{- if not $tlsEnabled -}}
+          {{- fail (printf "%s.envNames.clientCaCert is set but dragonfly TLS is disabled — configure dragonfly.tls.secretName or dragonfly.tls.certManager.enabled, or set envNames.clientCaCert to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- if not $clientCaName -}}
+          {{- fail (printf "%s.envNames.clientCaCert is set but dragonfly.authentication.clientCaCertSecret.name is empty — configure a client CA Secret or set envNames.clientCaCert to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $clientCaName "path" "dragonfly.authentication.clientCaCertSecret.name") -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $clientCaKey "path" "dragonfly.authentication.clientCaCertSecret.key") -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+
   {{/* postgres backup validation */}}
   {{- if and .Values.postgres.enabled .Values.postgres.backup.enabled (not .Values.postgres.backup.objectStore.destinationPath) -}}
     {{- fail "postgres.backup.objectStore.destinationPath is required when postgres backup is enabled" -}}
@@ -1194,6 +1287,17 @@ ksvc.validate.secretName — Validate a referenced Kubernetes Secret name
 {{- end }}
 
 {{/*
+ksvc.validate.configMapName — Validate a referenced Kubernetes ConfigMap name
+(DNS-1123 subdomain, each dot-separated label 1-63 characters, max 253 total).
+*/}}
+{{- define "ksvc.validate.configMapName" -}}
+{{- $v := .value | default "" | toString -}}
+{{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$" $v)) -}}
+  {{- fail (printf "%s must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got %v)" .path .value) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 ksvc.validate.secretKey — Validate a referenced Kubernetes Secret data key.
 */}}
 {{- define "ksvc.validate.secretKey" -}}
@@ -1284,3 +1388,26 @@ that the existing range checks (>= 0 / >= 1) keep producing their original messa
   {{- fail (printf "%s must be an integer (got %v)" .path $v) -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+ksvc.validate.serviceDragonflyShapes — Validate service dragonfly binding
+nesting shapes before defaults are merged. Consumer wrapper charts can bypass
+values.schema.json, so non-map values would otherwise fail with cryptic merge
+errors or be silently ignored.
+*/}}
+{{- define "ksvc.validate.serviceDragonflyShapes" -}}
+{{- $services := .Values.services -}}
+{{- if kindIs "map" $services -}}
+  {{- range $svcKey, $svc := $services -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "dragonfly") -}}
+      {{- $binding := index $svc "dragonfly" -}}
+      {{- if not (kindIs "map" $binding) -}}
+        {{- fail (printf "services.%s.dragonfly must be a map (got %v)" $svcKey $binding) -}}
+      {{- end -}}
+      {{- if and (hasKey $binding "envNames") (not (kindIs "map" (index $binding "envNames"))) -}}
+        {{- fail (printf "services.%s.dragonfly.envNames must be a map (got %v)" $svcKey (index $binding "envNames")) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}

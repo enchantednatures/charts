@@ -13,12 +13,15 @@ services:
       limits:
         cpu: "500m"
         memory: "512Mi"
+    dragonfly:
+      mode: env
+      envNames:
+        host: DRAGONFLY_HOST
+        port: DRAGONFLY_PORT
+        tls: DRAGONFLY_TLS
+        password: DRAGONFLY_PASSWORD
+        clientCaCert: ""
     env:
-      - name: APP__CACHE__URL
-        valueFrom:
-          secretKeyRef:
-            name: cache-service-dragonfly-auth
-            key: url
       - name: APP__TELEMETRY__OTLP_ENDPOINT
         value: "http://otel-collector.observability.svc.cluster.local:4317"
 
