@@ -1,0 +1,50 @@
+services:
+  api:
+    image:
+      repository: ghcr.io/example-org/kafka-api
+      tag: "v1.0.0"
+    kafka:
+      mode: env
+      envNames:
+        bootstrapServers: KAFKA_BOOTSTRAP_SERVERS
+        securityProtocol: KAFKA_SECURITY_PROTOCOL
+        topics:
+          outgoing-events: KAFKA_TOPIC_OUTGOING_EVENTS
+        sources:
+          incoming-events: KAFKA_TOPIC_INCOMING_EVENTS
+  worker:
+    image:
+      repository: ghcr.io/example-org/kafka-worker
+      tag: "v1.0.0"
+    workload:
+      type: Deployment
+      replicas: 2
+    kafka:
+      mode: env
+
+kafka:
+  cluster:
+    enabled: true
+    provider: strimzi
+    replicas: 3
+    auth:
+      type: scram
+    tls:
+      enabled: true
+    topics:
+      create: true
+      partitions: 3
+  topics:
+    outgoing-events:
+      topic: outgoing-events
+  sources:
+    incoming-events:
+      topic: incoming-events
+      sink: api
+      dlq:
+        enabled: false
+      net:
+        tls:
+          enabled: true
+        sasl:
+          enabled: true
