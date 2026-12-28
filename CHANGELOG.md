@@ -10,6 +10,28 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.8.0] - 2026-12-28
+
+### Added
+
+- **Experimental:** `services.<key>.dragonfly` binds a Knative Service or
+  Deployment to the chart-managed Dragonfly cache. The chart renders a
+  non-secret `<release>-dragonfly-connection` ConfigMap (`DRAGONFLY_HOST`,
+  `DRAGONFLY_PORT`, `DRAGONFLY_TLS`) only when a service binds, and injects its
+  keys plus the configured password and optional mTLS client CA through
+  `secretKeyRef` (no inline credentials).
+- Configurable `envNames` targets (an empty target skips a variable), fixed
+  generated ordering before existing `env` entries for dependent `$(VAR)`
+  references, and existing `env` entries winning on target-name conflicts.
+  `mode: envFrom` injects the connection ConfigMap and configured auth Secret
+  refs.
+- Render-time validation for service Dragonfly bindings, including
+  `dragonfly.enabled`, ConfigMap/Secret/env names, duplicate targets, malformed
+  shapes, unknown fields, auth-disabled password requests, client CA requests
+  when TLS or the client CA Secret is missing, and missing cert-manager issuer
+  settings. Unit tests cover Knative and Deployment workloads, defaults,
+  overrides, skips, conflicts, ordering, auth/TLS combinations, and validation.
+
 ## [2.7.0] - 2026-12-26
 
 ### Added

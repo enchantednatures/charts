@@ -220,6 +220,59 @@ The password always comes from the managed KafkaUser/User Secret.
 {{- end }}
 
 {{/*
+ksvc.dragonflyConnectionName — Non-secret Dragonfly connection metadata
+ConfigMap rendered when a service binds to the chart-managed cache.
+*/}}
+{{- define "ksvc.dragonflyConnectionName" -}}
+{{- $base := include "ksvc.fullname" . | replace "_" "-" | trunc 41 | trimSuffix "-" -}}
+{{- printf "%s-dragonfly-connection" $base }}
+{{- end }}
+
+{{/*
+ksvc.dragonflyHost — In-cluster DNS name of the Dragonfly Service created by
+the Dragonfly operator, honoring dragonfly.serviceSpec.name when set.
+*/}}
+{{- define "ksvc.dragonflyHost" -}}
+{{- $df := .Values.dragonfly | default dict -}}
+{{- $serviceSpec := $df.serviceSpec | default dict -}}
+{{- $name := $serviceSpec.name | default "" | toString -}}
+{{- if not $name -}}
+  {{- $name = include "ksvc.dragonflyName" . -}}
+{{- end -}}
+{{- $ns := .Release.Namespace | default "default" -}}
+{{- $domain := include "ksvc.clusterDomain" . -}}
+{{- printf "%s.%s.svc.%s" $name $ns $domain }}
+{{- end }}
+
+{{/*
+ksvc.dragonflyTLSEnabled — "true" when Dragonfly serves TLS via either a
+referenced certificate Secret or the chart-managed cert-manager Certificate.
+*/}}
+{{- define "ksvc.dragonflyTLSEnabled" -}}
+{{- $df := .Values.dragonfly | default dict -}}
+{{- $tls := $df.tls | default dict -}}
+{{- $cm := $tls.certManager | default dict -}}
+{{- if or $tls.secretName $cm.enabled -}}true{{- else -}}false{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.hasDragonflyBinding — "true" when any service opts into the Dragonfly
+connection binding.
+*/}}
+{{- define "ksvc.hasDragonflyBinding" -}}
+{{- $found := false -}}
+{{- $services := .Values.services | default dict -}}
+{{- if kindIs "map" $services -}}
+  {{- range $key, $svc := $services -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "dragonfly") -}}
+      {{- if kindIs "map" (index $svc "dragonfly") -}}{{- $found = true -}}{{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if $found -}}true{{- end -}}
+{{- end }}
+
+{{/*
 Truncate the base fullname before appending each fixed Gravitino suffix so
 long release names keep the suffix and stay distinct within the 63-char limit.
 */}}

@@ -1626,6 +1626,9 @@
             "$ref": "#/$defs/objectBucketBinding"
           }
         },
+        "dragonfly": {
+          "$ref": "#/$defs/dragonflyServiceBinding"
+        },
         "securityContext": {
           "type": "object",
           "additionalProperties": false,
@@ -2364,6 +2367,44 @@
         },
         "resources": {
           "$ref": "#/$defs/resources"
+        }
+      }
+    },
+    "dragonflyServiceBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "envFrom",
+            "env"
+          ],
+          "default": "env"
+        },
+        "configMapName": {
+          "type": "string"
+        },
+        "envNames": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "port": {
+              "type": "string"
+            },
+            "tls": {
+              "type": "string"
+            },
+            "password": {
+              "type": "string"
+            },
+            "clientCaCert": {
+              "type": "string"
+            }
+          }
         }
       }
     }

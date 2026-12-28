@@ -10,6 +10,7 @@ merged. We must apply defaults explicitly before rendering.
   {{/* Validate shapes before defaults are merged so non-map values are not
        silently replaced or allowed to fail with cryptic template errors. */}}
   {{- include "ksvc.validate.kafkaSchemaRegistryShapes" . -}}
+  {{- include "ksvc.validate.serviceDragonflyShapes" . -}}
 
   {{/* ============================================================ */}}
   {{/* Apply defaults for values not provided by the consumer       */}}
@@ -188,6 +189,10 @@ merged. We must apply defaults explicitly before rendering.
   {{- if and .Values.dragonfly .Values.dragonfly.enabled }}
 ---
   {{- include "ksvc.class.dragonfly" . | nindent 0 }}
+    {{- if include "ksvc.hasDragonflyBinding" . }}
+---
+  {{- include "ksvc.class.dragonflyConnectionMap" . | nindent 0 }}
+    {{- end }}
     {{- if and .Values.dragonfly.tls .Values.dragonfly.tls.certManager .Values.dragonfly.tls.certManager.enabled }}
 ---
   {{- include "ksvc.class.certManagerDragonfly" . | nindent 0 }}
@@ -393,6 +398,122 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
             {{- end -}}
           {{- end -}}
           {{- $_ := set $merged "env" $env -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{/* Expose chart-managed Dragonfly connection metadata and credentials. */}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "dragonfly") -}}
+      {{- $rawDfBinding := index $svc "dragonfly" -}}
+      {{- if kindIs "map" $rawDfBinding -}}
+        {{- $dfTop := $.Values.dragonfly | default dict -}}
+        {{- $dfAuth := dict -}}
+        {{- if and (kindIs "map" $dfTop) (kindIs "map" (index $dfTop "authentication")) -}}
+          {{- $dfAuth = index $dfTop "authentication" -}}
+        {{- end -}}
+        {{- $passwordRef := dict -}}
+        {{- if kindIs "map" (index $dfAuth "passwordFromSecret") -}}
+          {{- $passwordRef = index $dfAuth "passwordFromSecret" -}}
+        {{- end -}}
+        {{- $clientCaRef := dict -}}
+        {{- if kindIs "map" (index $dfAuth "clientCaCertSecret") -}}
+          {{- $clientCaRef = index $dfAuth "clientCaCertSecret" -}}
+        {{- end -}}
+        {{- $dfTls := dict -}}
+        {{- if and (kindIs "map" $dfTop) (kindIs "map" (index $dfTop "tls")) -}}
+          {{- $dfTls = index $dfTop "tls" -}}
+        {{- end -}}
+        {{- $dfCertMgr := dict -}}
+        {{- if kindIs "map" (index $dfTls "certManager") -}}
+          {{- $dfCertMgr = index $dfTls "certManager" -}}
+        {{- end -}}
+        {{- $passwordName := index $passwordRef "name" | default "" | toString -}}
+        {{- $passwordKey := index $passwordRef "key" | default "password" | toString -}}
+        {{- $clientCaName := index $clientCaRef "name" | default "" | toString -}}
+        {{- $clientCaKey := index $clientCaRef "key" | default "ca.crt" | toString -}}
+        {{- $tlsEnabled := or (ne (index $dfTls "secretName" | default "" | toString) "") (and (kindIs "map" $dfCertMgr) ($dfCertMgr.enabled | default false)) -}}
+        {{- $passwordDefault := "" -}}
+        {{- if $passwordName -}}{{- $passwordDefault = "DRAGONFLY_PASSWORD" -}}{{- end -}}
+        {{- $clientCaDefault := "" -}}
+        {{- if and $clientCaName $tlsEnabled -}}{{- $clientCaDefault = "DRAGONFLY_CLIENT_CA_CERT" -}}{{- end -}}
+        {{- $bindingDefaults := dict
+          "mode" "env"
+          "configMapName" ""
+          "envNames" (dict
+            "host" "DRAGONFLY_HOST"
+            "port" "DRAGONFLY_PORT"
+            "tls" "DRAGONFLY_TLS"
+            "password" $passwordDefault
+            "clientCaCert" $clientCaDefault
+          )
+        -}}
+        {{- $binding := mustMergeOverwrite (deepCopy $bindingDefaults) (deepCopy $rawDfBinding) -}}
+        {{- $_ := set $merged "dragonfly" $binding -}}
+        {{- $configMapName := $binding.configMapName | default "" | toString -}}
+        {{- if not $configMapName -}}{{- $configMapName = include "ksvc.dragonflyConnectionName" $ -}}{{- end -}}
+        {{- $mode := $binding.mode | default "env" | toString -}}
+        {{- $envNames := $binding.envNames | default dict -}}
+        {{- if not (kindIs "map" $envNames) -}}{{- $envNames = dict -}}{{- end -}}
+        {{- if eq $mode "envFrom" -}}
+          {{- $envFrom := $merged.envFrom | default list -}}
+          {{- $hasPasswordRef := false -}}
+          {{- $hasClientCaRef := false -}}
+          {{- $hasConfigMapRef := false -}}
+          {{- range $source := $envFrom -}}
+            {{- if and (kindIs "map" $source) (hasKey $source "secretRef") -}}
+              {{- $ref := index $source "secretRef" -}}
+              {{- if kindIs "map" $ref -}}
+                {{- $refName := toString (index $ref "name" | default "") -}}
+                {{- if and $passwordName (eq $refName $passwordName) -}}{{- $hasPasswordRef = true -}}{{- end -}}
+                {{- if and $clientCaName (eq $refName $clientCaName) -}}{{- $hasClientCaRef = true -}}{{- end -}}
+              {{- end -}}
+            {{- end -}}
+            {{- if and (kindIs "map" $source) (hasKey $source "configMapRef") -}}
+              {{- $ref := index $source "configMapRef" -}}
+              {{- if and (kindIs "map" $ref) (eq (toString (index $ref "name" | default "")) $configMapName) -}}
+                {{- $hasConfigMapRef = true -}}
+              {{- end -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if and $passwordName (not $hasPasswordRef) -}}
+            {{- $envFrom = append $envFrom (dict "secretRef" (dict "name" $passwordName)) -}}
+          {{- end -}}
+          {{- if and $clientCaName (not $hasClientCaRef) -}}
+            {{- $envFrom = append $envFrom (dict "secretRef" (dict "name" $clientCaName)) -}}
+          {{- end -}}
+          {{- if not $hasConfigMapRef -}}
+            {{- $envFrom = append $envFrom (dict "configMapRef" (dict "name" $configMapName)) -}}
+          {{- end -}}
+          {{- $_ := set $merged "envFrom" $envFrom -}}
+        {{- else if eq $mode "env" -}}
+          {{- $env := $merged.env | default list -}}
+          {{- $existingEnv := dict -}}
+          {{- range $entry := $env -}}
+            {{- if and (kindIs "map" $entry) (hasKey $entry "name") -}}
+              {{- $_ := set $existingEnv (toString (index $entry "name")) true -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $generatedEnv := list -}}
+          {{- range $field := list "host" "port" "tls" -}}
+            {{- $target := toString (index $envNames $field | default "") -}}
+            {{- if and $target (not (hasKey $existingEnv $target)) -}}
+              {{- $sourceKey := printf "DRAGONFLY_%s" (upper $field) -}}
+              {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" $sourceKey))) -}}
+              {{- $_ := set $existingEnv $target true -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $target := toString (index $envNames "password" | default "") -}}
+          {{- if and $target $passwordName (not (hasKey $existingEnv $target)) -}}
+            {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $passwordName "key" $passwordKey))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "clientCaCert" | default "") -}}
+          {{- if and $target $clientCaName (not (hasKey $existingEnv $target)) -}}
+            {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $clientCaName "key" $clientCaKey))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- if $generatedEnv -}}
+            {{- $_ := set $merged "env" (concat $generatedEnv $env) -}}
+          {{- end -}}
         {{- end -}}
       {{- end -}}
     {{- end -}}

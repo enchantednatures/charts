@@ -301,6 +301,38 @@ services:
     #         secretAccessKey: S3_SECRET_ACCESS_KEY
     objectBuckets: {}
 
+    # -- Dragonfly cache connection binding for this service (opt-in).
+    # Requires `dragonfly.enabled: true`. Non-secret connection metadata comes
+    # from the chart-managed ConfigMap `<release>-dragonfly-connection`
+    # (`DRAGONFLY_HOST`, `DRAGONFLY_PORT`, `DRAGONFLY_TLS`) rendered when any
+    # service binds. The password and optional mTLS client CA are referenced
+    # only via `secretKeyRef` from the Secrets configured under
+    # `dragonfly.authentication`; inline credentials are never accepted.
+    # Supported keys:
+    #   mode: env (default) injects individual variables named by `envNames`;
+    #         envFrom injects the connection ConfigMap and configured auth
+    #         Secret refs.
+    #   configMapName: optional override for the chart-managed connection
+    #         ConfigMap name (must be a valid Kubernetes ConfigMap name).
+    #   envNames: target environment variables for `host`, `port`, `tls`,
+    #         `password`, and `clientCaCert`. Set a target to "" to skip it.
+    #         Defaults: DRAGONFLY_HOST, DRAGONFLY_PORT, DRAGONFLY_TLS; password
+    #         and clientCaCert default to DRAGONFLY_PASSWORD and
+    #         DRAGONFLY_CLIENT_CA_CERT only when the matching auth Secret is
+    #         configured (and TLS is enabled for the client CA).
+    # Generated variables are placed before existing `env` entries so
+    # dependent `$(VAR)` references expand; existing `env` entries with the
+    # same target name win. Example:
+    #   dragonfly:
+    #     mode: env
+    #     envNames:
+    #       host: DRAGONFLY_HOST
+    #       port: DRAGONFLY_PORT
+    #       tls: DRAGONFLY_TLS
+    #       password: DRAGONFLY_PASSWORD
+    #       clientCaCert: DRAGONFLY_CLIENT_CA_CERT
+    dragonfly: {}
+
     # -- Container security context (non-root, read-only root fs, drops all
     # capabilities).
     # @default -- see `values.yaml`
