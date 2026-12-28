@@ -1,0 +1,644 @@
+suite: postgres service binding (Knative)
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  postgres.enabled: true
+  postgres.pooler.enabled: true
+  postgres.backup.enabled: false
+  postgres.monitoring.enabled: false
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: does not render a connection ConfigMap or env when no service binds
+    asserts:
+      - hasDocuments:
+          count: 3
+
+  - it: renders the connection ConfigMap with non-secret metadata
+    set:
+      services.api.postgres: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-postgres-connection
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: data.PGHOST
+          value: test-release-postgres-pooler.test-ns.svc.cluster.local
+      - equal:
+          path: data.PGPORT
+          value: "5432"
+      - equal:
+          path: data.PGDATABASE
+          value: "app"
+      - equal:
+          path: data.PGSSLMODE
+          value: disable
+      - equal:
+          path: data.DATABASE_URL
+          value: postgresql://test-release-postgres-pooler.test-ns.svc.cluster.local:5432/app?sslmode=disable
+
+  - it: binds Knative services with default env names and secret refs
+    set:
+      services.api.postgres: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 6
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: PGHOST
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: test-release-postgres-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: PGHOST
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: PGPORT
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: PGPORT
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: PGDATABASE
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.configMapKeyRef.key
+          value: PGDATABASE
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: PGSSLMODE
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.configMapKeyRef.key
+          value: PGSSLMODE
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: PGUSER
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.name
+          value: test-release-postgres-app
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.key
+          value: username
+      - equal:
+          path: spec.template.spec.containers[0].env[5].name
+          value: PGPASSWORD
+      - equal:
+          path: spec.template.spec.containers[0].env[5].valueFrom.secretKeyRef.name
+          value: test-release-postgres-app
+      - equal:
+          path: spec.template.spec.containers[0].env[5].valueFrom.secretKeyRef.key
+          value: password
+      - notExists:
+          path: spec.template.spec.containers[0].env[6]
+
+  - it: derives ConfigMap, host, and Secret names from fullnameOverride
+    set:
+      global.fullnameOverride: custom-app
+      services.api.postgres: {}
+    documentSelector:
+      path: metadata.name
+      value: custom-app-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: custom-app-postgres-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.name
+          value: custom-app-postgres-app
+
+  - it: derives the connection ConfigMap host from fullnameOverride
+    set:
+      global.fullnameOverride: custom-app
+      services.api.postgres: {}
+    documentSelector:
+      path: metadata.name
+      value: custom-app-postgres-connection
+    asserts:
+      - equal:
+          path: data.PGHOST
+          value: custom-app-postgres-pooler.test-ns.svc.cluster.local
+
+  - it: honors custom envNames, skips empty targets, and injects optional DATABASE_URL
+    set:
+      services.api.postgres:
+        envNames:
+          host: MY_PG_HOST
+          port: ""
+          database: MY_PG_DATABASE
+          url: DATABASE_URL
+          user: ""
+          password: MY_PG_PASSWORD
+          sslMode: ""
+          sslRootCert: ""
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 4
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: MY_PG_HOST
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.key
+          value: PGHOST
+      - equal:
+          path: spec.template.spec.containers[0].env[1].name
+          value: MY_PG_DATABASE
+      - equal:
+          path: spec.template.spec.containers[0].env[1].valueFrom.configMapKeyRef.key
+          value: PGDATABASE
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: DATABASE_URL
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.configMapKeyRef.key
+          value: DATABASE_URL
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: MY_PG_PASSWORD
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.key
+          value: password
+
+  - it: places generated env before existing env and keeps existing conflicts
+    set:
+      services.api.env:
+        - name: PGPORT
+          value: "6543"
+        - name: DERIVED_URL
+          value: "postgresql://$(PGHOST):$(PGPORT)/$(PGDATABASE)"
+        - name: KEEP_ME
+          value: kept
+      services.api.postgres: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 8
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: PGHOST
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: PGPASSWORD
+      - equal:
+          path: spec.template.spec.containers[0].env[5].name
+          value: PGPORT
+      - equal:
+          path: spec.template.spec.containers[0].env[5].value
+          value: "6543"
+      - equal:
+          path: spec.template.spec.containers[0].env[6].name
+          value: DERIVED_URL
+      - equal:
+          path: spec.template.spec.containers[0].env[7].name
+          value: KEEP_ME
+
+  - it: injects into a Deployment workload
+    set:
+      services.api.workload.type: Deployment
+      services.api.postgres: {}
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 6
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: PGHOST
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: test-release-postgres-connection
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.name
+          value: test-release-postgres-app
+      - equal:
+          path: spec.template.spec.containers[0].env[5].valueFrom.secretKeyRef.key
+          value: password
+
+  - it: supports envFrom mode with Secret and ConfigMap refs
+    set:
+      services.api.postgres:
+        mode: envFrom
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].envFrom
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].secretRef.name
+          value: test-release-postgres-app
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].configMapRef.name
+          value: test-release-postgres-connection
+      - isNull:
+          path: spec.template.spec.containers[0].env
+
+  - it: honors configMapName and secretName overrides in envFrom mode
+    set:
+      services.api.postgres:
+        mode: envFrom
+        configMapName: external-pg-config
+        secretName: external-pg-secret
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].secretRef.name
+          value: external-pg-secret
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[1].configMapRef.name
+          value: external-pg-config
+
+  - it: honors configMapName and secretName overrides in env mode
+    set:
+      services.api.postgres:
+        configMapName: external-pg-config
+        secretName: external-pg-secret
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].valueFrom.configMapKeyRef.name
+          value: external-pg-config
+      - equal:
+          path: spec.template.spec.containers[0].env[4].valueFrom.secretKeyRef.name
+          value: external-pg-secret
+      - equal:
+          path: spec.template.spec.containers[0].env[5].valueFrom.secretKeyRef.name
+          value: external-pg-secret
+
+  - it: does not duplicate existing envFrom references
+    set:
+      services.api.envFrom:
+        - secretRef:
+            name: test-release-postgres-app
+        - configMapRef:
+            name: test-release-postgres-connection
+      services.api.postgres:
+        mode: envFrom
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].envFrom
+          count: 2
+
+  - it: supports the read-only pooler when configured
+    set:
+      postgres.pooler.type: ro
+      services.api.postgres:
+        type: ro
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[0].name
+          value: PGHOST
+
+---
+suite: postgres service binding TLS and cert-manager
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  postgres.enabled: true
+  postgres.pooler.enabled: true
+  postgres.backup.enabled: false
+  postgres.monitoring.enabled: false
+  postgres.certManager.enabled: true
+  global.certManager.issuerRef.name: my-issuer
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: verifies TLS with the chart CA and mounts the CA Secret
+    set:
+      services.api.postgres: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: PGSSLMODE
+      - equal:
+          path: spec.template.spec.containers[0].env[3].valueFrom.configMapKeyRef.key
+          value: PGSSLMODE
+      - equal:
+          path: spec.template.spec.containers[0].env[6].name
+          value: PGSSLROOTCERT
+      - equal:
+          path: spec.template.spec.containers[0].env[6].value
+          value: /etc/ssl/postgres/ca.crt
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].name
+          value: postgres-ca
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1].mountPath
+          value: /etc/ssl/postgres
+      - equal:
+          path: spec.template.spec.volumes[1].name
+          value: postgres-ca
+      - equal:
+          path: spec.template.spec.volumes[1].secret.secretName
+          value: test-release-postgres-server-tls
+
+  - it: renders verify-full connection metadata when cert-manager is enabled
+    set:
+      services.api.postgres: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-postgres-connection
+    asserts:
+      - equal:
+          path: data.PGSSLMODE
+          value: verify-full
+      - equal:
+          path: data.DATABASE_URL
+          value: postgresql://test-release-postgres-pooler.test-ns.svc.cluster.local:5432/app?sslmode=verify-full
+
+  - it: adds the pooler DNS names to the server certificate
+    set:
+      services.api.postgres: {}
+    documentSelector:
+      path: metadata.name
+      value: test-release-postgres-server-cert
+    asserts:
+      - contains:
+          path: spec.dnsNames
+          content: test-release-postgres-pooler
+      - contains:
+          path: spec.dnsNames
+          content: test-release-postgres-pooler.test-ns.svc.cluster.local
+
+  - it: honors TLS sslMode and CA Secret overrides
+    set:
+      services.api.postgres:
+        envNames:
+          url: DATABASE_URL
+        tls:
+          sslMode: require
+          caSecretName: custom-pg-ca
+          caSecretKey: root.crt
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: DATABASE_URL
+      - equal:
+          path: spec.template.spec.containers[0].env[3].value
+          value: postgresql://test-release-postgres-pooler.test-ns.svc.cluster.local:5432/app?sslmode=require
+      - equal:
+          path: spec.template.spec.containers[0].env[4].name
+          value: PGSSLMODE
+      - equal:
+          path: spec.template.spec.containers[0].env[4].value
+          value: require
+      - equal:
+          path: spec.template.spec.volumes[1].secret.secretName
+          value: custom-pg-ca
+      - equal:
+          path: spec.template.spec.volumes[1].secret.items[0].key
+          value: root.crt
+
+  - it: allows disabling TLS per binding while cert-manager is enabled
+    set:
+      services.api.postgres:
+        tls:
+          enabled: false
+    documentSelector:
+      path: metadata.name
+      value: test-release-api
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 6
+      - equal:
+          path: spec.template.spec.containers[0].env[3].name
+          value: PGSSLMODE
+      - equal:
+          path: spec.template.spec.containers[0].env[3].value
+          value: disable
+      - notExists:
+          path: spec.template.spec.volumes[1]
+
+---
+suite: postgres service binding validation
+templates:
+  - templates/common.yaml
+set:
+  services.api.image.repository: test/image
+  postgres.enabled: true
+  postgres.pooler.enabled: true
+  postgres.backup.enabled: false
+  postgres.monitoring.enabled: false
+release:
+  name: test-release
+  namespace: test-ns
+
+tests:
+  - it: fails when postgres is disabled
+    set:
+      postgres.enabled: false
+      services.api.postgres: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres requires postgres.enabled=true"
+
+  - it: fails when the pooler is disabled
+    set:
+      postgres.pooler.enabled: false
+      services.api.postgres: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres requires postgres.pooler.enabled=true"
+
+  - it: fails for an invalid mode
+    set:
+      services.api.postgres:
+        mode: volume
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.mode must be one of envFrom, env (got volume)"
+
+  - it: fails for an invalid type
+    set:
+      services.api.postgres:
+        type: read-write
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.type must be one of rw, ro (got read-write)"
+
+  - it: fails when the requested pooler type is not available
+    set:
+      postgres.pooler.type: ro
+      services.api.postgres:
+        type: rw
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.type=rw is not available: postgres.pooler.type is ro — set postgres.pooler.type=rw or bind type: ro"
+
+  - it: fails for an invalid environment variable name
+    set:
+      services.api.postgres:
+        envNames:
+          host: "PG-HOST"
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.envNames.host must be a valid environment variable name (got PG-HOST)"
+
+  - it: fails for duplicate target environment variable names
+    set:
+      services.api.postgres:
+        envNames:
+          host: PG_VALUE
+          port: PG_VALUE
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.envNames contains duplicate target PG_VALUE"
+
+  - it: fails when env mode has no target names
+    set:
+      services.api.postgres:
+        envNames:
+          host: ""
+          port: ""
+          database: ""
+          url: ""
+          user: ""
+          password: ""
+          sslMode: ""
+          sslRootCert: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.envNames must set at least one variable name when mode=env"
+
+  - it: fails for an invalid ConfigMap name
+    set:
+      services.api.postgres:
+        configMapName: Bad_Config
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.configMapName must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_Config)"
+
+  - it: fails for an invalid Secret name
+    set:
+      services.api.postgres:
+        secretName: Bad_Secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.secretName must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_Secret)"
+
+  - it: fails for an unknown binding field
+    set:
+      services.api.postgres:
+        unexpected: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.unexpected is not a supported field (allowed: mode, type, configMapName, secretName, envNames, tls)"
+
+  - it: fails for an unknown envNames field
+    set:
+      services.api.postgres:
+        envNames:
+          password_ref: secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.envNames.password_ref is not a supported field (allowed: host, port, database, url, user, password, sslMode, sslRootCert)"
+
+  - it: fails for an unknown tls field
+    set:
+      services.api.postgres:
+        tls:
+          caCert: secret
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.tls.caCert is not a supported field (allowed: enabled, sslMode, caSecretName, caSecretKey)"
+
+  - it: fails for an invalid tls sslMode
+    set:
+      services.api.postgres:
+        tls:
+          enabled: true
+          sslMode: verify
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.tls.sslMode must be one of disable, allow, prefer, require, verify-ca, verify-full (got verify)"
+
+  - it: fails for an invalid CA Secret name
+    set:
+      services.api.postgres:
+        tls:
+          enabled: true
+          caSecretName: Bad_CA
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.tls.caSecretName must be a valid Kubernetes Secret name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got Bad_CA)"
+
+  - it: fails when verify-full has no CA Secret
+    set:
+      services.api.postgres:
+        tls:
+          enabled: true
+          sslMode: verify-full
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.tls.sslMode=verify-full requires tls.caSecretName"
+
+  - it: fails when tls is disabled but sslMode is not disable
+    set:
+      services.api.postgres:
+        tls:
+          enabled: false
+          sslMode: require
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.tls.sslMode=require requires tls.enabled=true (or set tls.sslMode: disable)"
+
+  - it: fails for a non-map postgres binding
+    set:
+      services.api.postgres: env
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres must be a map (got env)"
+
+  - it: fails for a non-map envNames
+    set:
+      services.api.postgres:
+        envNames: PGHOST
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.envNames must be a map (got PGHOST)"
+
+  - it: fails for a non-map tls block
+    set:
+      services.api.postgres:
+        tls: true
+    asserts:
+      - failedTemplate:
+          errorMessage: "services.api.postgres.tls must be a map (got true)"

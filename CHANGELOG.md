@@ -10,6 +10,29 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.8.0] - 2026-12-28
+
+### Added
+
+- `services.<key>.postgres` binds a Knative Service or Deployment to the
+  chart-managed CloudNativePG pooler. The chart renders a non-secret
+  `<release>-postgres-connection` ConfigMap (`PGHOST`, `PGPORT`, `PGDATABASE`,
+  `PGSSLMODE`, and credential-free `DATABASE_URL`) only when a service opts in,
+  and injects credentials exclusively via `secretKeyRef` from the CNPG
+  `<cluster>-app` Secret.
+- Binding `mode: env` maps ConfigMap metadata and Secret credentials through
+  configurable `envNames` (targets set to `""` are skipped, `DATABASE_URL` is
+  opt-in); `mode: envFrom` injects Secret and ConfigMap refs; existing
+  `services.<key>.env` entries win on conflicts and generated variables are
+  placed before user env for `$(VAR)` expansion. Both workload types support
+  the binding, with `type: rw|ro` pooler selection and cert-manager TLS
+  `sslmode`/CA Secret mounting.
+- Render-time validation requires `postgres.enabled`, the pooler and matching
+  pooler type, valid ConfigMap/Secret/env names, no duplicate targets, valid TLS
+  settings, and rejects unknown fields or inline credentials. Unit tests cover
+  Knative, Deployment, env/envFrom, overrides, skips, conflicts, ordering, TLS,
+  and validation; `examples/postgres-only` demonstrates the binding.
+
 ## [2.7.0] - 2026-12-26
 
 ### Added

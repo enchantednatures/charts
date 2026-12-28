@@ -731,6 +731,53 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         mutate(["lakehouse", "gravitino", "iceberg", "port"], 70000),
         "is greater than the maximum of 65535",
     ),
+    (
+        "service postgres binding rejects unknown field",
+        mutate(["services", "api", "postgres"], {"unexpected": True}),
+        "Additional properties are not allowed",
+    ),
+    (
+        "service postgres binding rejects invalid mode",
+        mutate(["services", "api", "postgres"], {"mode": "volume"}),
+        "is not one of",
+    ),
+    (
+        "service postgres binding rejects invalid type",
+        mutate(["services", "api", "postgres"], {"type": "read-write"}),
+        "is not one of",
+    ),
+    (
+        "service postgres binding rejects unknown envNames field",
+        mutate(
+            ["services", "api", "postgres"],
+            {"envNames": {"password_ref": "PGPASSWORD"}},
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "service postgres binding rejects inline credentials",
+        mutate(
+            ["services", "api", "postgres"],
+            {"password": "inline"},
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "service postgres binding rejects invalid sslMode",
+        mutate(
+            ["services", "api", "postgres"],
+            {"tls": {"enabled": True, "sslMode": "verify"}},
+        ),
+        "is not one of",
+    ),
+    (
+        "service postgres binding tls enabled must be boolean",
+        mutate(
+            ["services", "api", "postgres"],
+            {"tls": {"enabled": "yes"}},
+        ),
+        "is not of type 'boolean'",
+    ),
 ]
 
 # (description, values) pairs that must validate.
@@ -1010,6 +1057,41 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
                     "clientAuth": True,
                 },
             },
+        ),
+    ),
+    (
+        "service postgres env binding with credentials and optional url",
+        mutate(
+            ["services", "api", "postgres"],
+            {
+                "mode": "env",
+                "type": "ro",
+                "configMapName": "external-pg-config",
+                "secretName": "external-pg-secret",
+                "envNames": {
+                    "host": "PGHOST",
+                    "port": "PGPORT",
+                    "database": "PGDATABASE",
+                    "url": "DATABASE_URL",
+                    "user": "PGUSER",
+                    "password": "PGPASSWORD",
+                    "sslMode": "PGSSLMODE",
+                    "sslRootCert": "PGSSLROOTCERT",
+                },
+                "tls": {
+                    "enabled": True,
+                    "sslMode": "verify-full",
+                    "caSecretName": "postgres-ca",
+                    "caSecretKey": "ca.crt",
+                },
+            },
+        ),
+    ),
+    (
+        "service postgres envFrom binding skips envNames",
+        mutate(
+            ["services", "api", "postgres"],
+            {"mode": "envFrom", "envNames": {"host": "", "password": ""}},
         ),
     ),
 ]

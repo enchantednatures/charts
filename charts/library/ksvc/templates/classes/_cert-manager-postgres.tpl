@@ -44,6 +44,12 @@ spec:
     - {{ $pgName }}-ro.{{ .Release.Namespace }}
     - {{ $pgName }}-ro.{{ .Release.Namespace }}.svc
     - {{ $pgName }}-ro.{{ .Release.Namespace }}.svc.{{ $domain }}
+    {{- if include "ksvc.hasPostgresBinding" . }}
+    - {{ $pgName }}-pooler
+    - {{ $pgName }}-pooler.{{ .Release.Namespace }}
+    - {{ $pgName }}-pooler.{{ .Release.Namespace }}.svc
+    - {{ $pgName }}-pooler.{{ .Release.Namespace }}.svc.{{ $domain }}
+    {{- end }}
   issuerRef:
     name: {{ $issuerName }}
     kind: {{ $issuerKind }}
