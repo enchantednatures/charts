@@ -301,6 +301,41 @@ services:
     #         secretAccessKey: S3_SECRET_ACCESS_KEY
     objectBuckets: {}
 
+    # -- Schema Registry connection binding for this service (opt-in).
+    # Injects the Schema Registry endpoint and compatibility mode from the
+    # chart-managed `<release>-schema-registry-connection` ConfigMap (when
+    # `kafka.schemaRegistry.enabled: true`) or an explicit external ConfigMap
+    # via `configMapName`. Optional auth token and TLS certificate/key values
+    # are referenced from the configured Secrets via `secretKeyRef`; inline
+    # credentials are never accepted or copied into env values.
+    # Supported keys:
+    #   mode: env (default) injects individual variables named by `envNames`;
+    #         envFrom injects the connection ConfigMap and configured Secret
+    #         refs.
+    #   configMapName: existing ConfigMap containing `endpoint` and
+    #         `compatibility` keys. Leave empty to use the chart-managed
+    #         connection ConfigMap when `kafka.schemaRegistry.enabled` is true.
+    #   envNames: target environment variables for `endpoint`, `compatibility`,
+    #         `token`, `caCert`, `clientCert`, and `clientKey`. Set a target to
+    #         "" to skip it. Defaults: SCHEMA_REGISTRY_ENDPOINT,
+    #         SCHEMA_REGISTRY_COMPATIBILITY, plus SCHEMA_REGISTRY_TOKEN,
+    #         SCHEMA_REGISTRY_CA_CERT, SCHEMA_REGISTRY_CLIENT_CERT, and
+    #         SCHEMA_REGISTRY_CLIENT_KEY only when the matching auth/TLS Secret
+    #         reference is configured.
+    # Generated variables are placed before existing `env` entries so dependent
+    # `$(VAR)` references expand; existing `env` entries with the same target
+    # name win. Example:
+    #   schemaRegistry:
+    #     mode: env
+    #     envNames:
+    #       endpoint: SCHEMA_REGISTRY_ENDPOINT
+    #       compatibility: SCHEMA_REGISTRY_COMPATIBILITY
+    #       token: SCHEMA_REGISTRY_TOKEN
+    #       caCert: SCHEMA_REGISTRY_CA_CERT
+    #       clientCert: SCHEMA_REGISTRY_CLIENT_CERT
+    #       clientKey: SCHEMA_REGISTRY_CLIENT_KEY
+    schemaRegistry: {}
+
     # -- Container security context (non-root, read-only root fs, drops all
     # capabilities).
     # @default -- see `values.yaml`

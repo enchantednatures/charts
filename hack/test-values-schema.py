@@ -731,6 +731,32 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         mutate(["lakehouse", "gravitino", "iceberg", "port"], 70000),
         "is greater than the maximum of 65535",
     ),
+    (
+        "service schema registry binding rejects unknown field",
+        mutate(["services", "api", "schemaRegistry"], {"unexpected": True}),
+        "Additional properties are not allowed",
+    ),
+    (
+        "service schema registry binding rejects invalid mode",
+        mutate(["services", "api", "schemaRegistry"], {"mode": "volume"}),
+        "is not one of",
+    ),
+    (
+        "service schema registry binding rejects unknown envNames field",
+        mutate(
+            ["services", "api", "schemaRegistry"],
+            {"envNames": {"password": "SCHEMA_REGISTRY_PASSWORD"}},
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "service schema registry binding rejects inline credentials",
+        mutate(
+            ["services", "api", "schemaRegistry"],
+            {"token": "inline"},
+        ),
+        "Additional properties are not allowed",
+    ),
 ]
 
 # (description, values) pairs that must validate.
@@ -750,6 +776,31 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
     (
         "kafka source without topic (defaults to events)",
         mutate(["kafka", "sources", "events"], {"sink": "api"}),
+    ),
+    (
+        "service schema registry env binding",
+        mutate(
+            ["services", "api", "schemaRegistry"],
+            {
+                "mode": "env",
+                "configMapName": "external-schema-registry-connection",
+                "envNames": {
+                    "endpoint": "SCHEMA_REGISTRY_ENDPOINT",
+                    "compatibility": "SCHEMA_REGISTRY_COMPATIBILITY",
+                    "token": "SCHEMA_REGISTRY_TOKEN",
+                    "caCert": "SCHEMA_REGISTRY_CA_CERT",
+                    "clientCert": "SCHEMA_REGISTRY_CLIENT_CERT",
+                    "clientKey": "SCHEMA_REGISTRY_CLIENT_KEY",
+                },
+            },
+        ),
+    ),
+    (
+        "service schema registry envFrom binding with skip",
+        mutate(
+            ["services", "api", "schemaRegistry"],
+            {"mode": "envFrom", "envNames": {"endpoint": "", "compatibility": ""}},
+        ),
     ),
     (
         "kafka publish topic entry",

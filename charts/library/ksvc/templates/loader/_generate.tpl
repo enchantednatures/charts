@@ -10,6 +10,7 @@ merged. We must apply defaults explicitly before rendering.
   {{/* Validate shapes before defaults are merged so non-map values are not
        silently replaced or allowed to fail with cryptic template errors. */}}
   {{- include "ksvc.validate.kafkaSchemaRegistryShapes" . -}}
+  {{- include "ksvc.validate.serviceSchemaRegistryShapes" . -}}
 
   {{/* ============================================================ */}}
   {{/* Apply defaults for values not provided by the consumer       */}}
@@ -393,6 +394,152 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
             {{- end -}}
           {{- end -}}
           {{- $_ := set $merged "env" $env -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{/* Expose Schema Registry connection metadata and Secret references. */}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "schemaRegistry") -}}
+      {{- $rawSrBinding := index $svc "schemaRegistry" -}}
+      {{- if kindIs "map" $rawSrBinding -}}
+        {{- $kafkaTop := $.Values.kafka | default dict -}}
+        {{- $srTop := dict -}}
+        {{- if and (kindIs "map" $kafkaTop) (kindIs "map" (index $kafkaTop "schemaRegistry")) -}}
+          {{- $srTop = index $kafkaTop "schemaRegistry" -}}
+        {{- end -}}
+        {{- $srAuth := dict -}}
+        {{- if kindIs "map" (index $srTop "auth") -}}{{- $srAuth = index $srTop "auth" -}}{{- end -}}
+        {{- $srTls := dict -}}
+        {{- if kindIs "map" (index $srTop "tls") -}}{{- $srTls = index $srTop "tls" -}}{{- end -}}
+        {{- $srAuthSecret := dict -}}
+        {{- if kindIs "map" (index $srAuth "existingSecret") -}}{{- $srAuthSecret = index $srAuth "existingSecret" -}}{{- end -}}
+        {{- $authEnabled := index $srAuth "enabled" | default false -}}
+        {{- $authSecretName := index $srAuthSecret "name" | default "" | toString -}}
+        {{- $tokenKey := index $srAuth "tokenKey" | default "token" | toString -}}
+        {{- $tlsEnabled := index $srTls "enabled" | default false -}}
+        {{- $caCertSecret := index $srTls "caCertSecret" | default "" | toString -}}
+        {{- $caCertKey := index $srTls "caCertKey" | default "ca.crt" | toString -}}
+        {{- $certSecret := index $srTls "certSecret" | default "" | toString -}}
+        {{- $certKey := index $srTls "certKey" | default "tls.crt" | toString -}}
+        {{- $keySecret := index $srTls "keySecret" | default "" | toString -}}
+        {{- $keyKey := index $srTls "keyKey" | default "tls.key" | toString -}}
+        {{- $tokenDefault := "" -}}
+        {{- if and $authEnabled $authSecretName -}}{{- $tokenDefault = "SCHEMA_REGISTRY_TOKEN" -}}{{- end -}}
+        {{- $caCertDefault := "" -}}
+        {{- if and $tlsEnabled $caCertSecret -}}{{- $caCertDefault = "SCHEMA_REGISTRY_CA_CERT" -}}{{- end -}}
+        {{- $clientCertDefault := "" -}}
+        {{- $clientKeyDefault := "" -}}
+        {{- if and $tlsEnabled $certSecret $keySecret -}}
+          {{- $clientCertDefault = "SCHEMA_REGISTRY_CLIENT_CERT" -}}
+          {{- $clientKeyDefault = "SCHEMA_REGISTRY_CLIENT_KEY" -}}
+        {{- end -}}
+        {{- $bindingDefaults := dict
+          "mode" "env"
+          "configMapName" ""
+          "envNames" (dict
+            "endpoint" "SCHEMA_REGISTRY_ENDPOINT"
+            "compatibility" "SCHEMA_REGISTRY_COMPATIBILITY"
+            "token" $tokenDefault
+            "caCert" $caCertDefault
+            "clientCert" $clientCertDefault
+            "clientKey" $clientKeyDefault
+          )
+        -}}
+        {{- $rawBindingCopy := deepCopy $rawSrBinding -}}
+        {{- if kindIs "map" (index $rawBindingCopy "envNames") -}}
+          {{- $rawEnvNames := deepCopy (index $rawBindingCopy "envNames") -}}
+          {{- $aliasMap := dict "url" "endpoint" "authToken" "token" "tlsCaCert" "caCert" "cert" "clientCert" "tlsCert" "clientCert" "key" "clientKey" "tlsKey" "clientKey" -}}
+          {{- range $alias, $canonical := $aliasMap -}}
+            {{- if and (hasKey $rawEnvNames $alias) (not (hasKey $rawEnvNames $canonical)) -}}
+              {{- $_ := set $rawEnvNames $canonical (index $rawEnvNames $alias) -}}
+            {{- end -}}
+            {{- $_ := unset $rawEnvNames $alias -}}
+          {{- end -}}
+          {{- $_ := set $rawBindingCopy "envNames" $rawEnvNames -}}
+        {{- end -}}
+        {{- $binding := mustMergeOverwrite (deepCopy $bindingDefaults) $rawBindingCopy -}}
+        {{- $_ := set $merged "schemaRegistry" $binding -}}
+        {{- $configMapName := $binding.configMapName | default "" | toString -}}
+        {{- if not $configMapName -}}
+          {{- if and (kindIs "map" $srTop) ($srTop.enabled | default false) -}}
+            {{- $configMapName = include "ksvc.kafkaSchemaRegistryConfigName" $ -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $mode := $binding.mode | default "env" | toString -}}
+        {{- $envNames := $binding.envNames | default dict -}}
+        {{- if not (kindIs "map" $envNames) -}}{{- $envNames = dict -}}{{- end -}}
+        {{- if eq $mode "envFrom" -}}
+          {{- $envFrom := $merged.envFrom | default list -}}
+          {{- $existingSecrets := dict -}}
+          {{- $existingConfigMaps := dict -}}
+          {{- range $source := $envFrom -}}
+            {{- if and (kindIs "map" $source) (hasKey $source "secretRef") -}}
+              {{- $ref := index $source "secretRef" -}}
+              {{- if kindIs "map" $ref -}}
+                {{- $_ := set $existingSecrets (toString (index $ref "name" | default "")) true -}}
+              {{- end -}}
+            {{- end -}}
+            {{- if and (kindIs "map" $source) (hasKey $source "configMapRef") -}}
+              {{- $ref := index $source "configMapRef" -}}
+              {{- if kindIs "map" $ref -}}
+                {{- $_ := set $existingConfigMaps (toString (index $ref "name" | default "")) true -}}
+              {{- end -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $secretNames := list -}}
+          {{- if and $authEnabled $authSecretName -}}{{- $secretNames = append $secretNames $authSecretName -}}{{- end -}}
+          {{- if and $tlsEnabled $caCertSecret -}}{{- $secretNames = append $secretNames $caCertSecret -}}{{- end -}}
+          {{- if and $tlsEnabled $certSecret -}}{{- $secretNames = append $secretNames $certSecret -}}{{- end -}}
+          {{- if and $tlsEnabled $keySecret -}}{{- $secretNames = append $secretNames $keySecret -}}{{- end -}}
+          {{- $seenSecrets := dict -}}
+          {{- range $name := $secretNames -}}
+            {{- if and $name (not (hasKey $seenSecrets $name)) (not (hasKey $existingSecrets $name)) -}}
+              {{- $envFrom = append $envFrom (dict "secretRef" (dict "name" $name)) -}}
+              {{- $_ := set $seenSecrets $name true -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if and $configMapName (not (hasKey $existingConfigMaps $configMapName)) -}}
+            {{- $envFrom = append $envFrom (dict "configMapRef" (dict "name" $configMapName)) -}}
+          {{- end -}}
+          {{- $_ := set $merged "envFrom" $envFrom -}}
+        {{- else if eq $mode "env" -}}
+          {{- $env := $merged.env | default list -}}
+          {{- $existingEnv := dict -}}
+          {{- range $entry := $env -}}
+            {{- if and (kindIs "map" $entry) (hasKey $entry "name") -}}
+              {{- $_ := set $existingEnv (toString (index $entry "name")) true -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $generatedEnv := list -}}
+          {{- range $field := list "endpoint" "compatibility" -}}
+            {{- $target := toString (index $envNames $field | default "") -}}
+            {{- if and $target $configMapName (not (hasKey $existingEnv $target)) -}}
+              {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "configMapKeyRef" (dict "name" $configMapName "key" $field))) -}}
+              {{- $_ := set $existingEnv $target true -}}
+            {{- end -}}
+          {{- end -}}
+          {{- $target := toString (index $envNames "token" | default "") -}}
+          {{- if and $target $authEnabled $authSecretName (not (hasKey $existingEnv $target)) -}}
+            {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $authSecretName "key" $tokenKey))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "caCert" | default "") -}}
+          {{- if and $target $tlsEnabled $caCertSecret (not (hasKey $existingEnv $target)) -}}
+            {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $caCertSecret "key" $caCertKey))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "clientCert" | default "") -}}
+          {{- if and $target $tlsEnabled $certSecret (not (hasKey $existingEnv $target)) -}}
+            {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $certSecret "key" $certKey))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- $target = toString (index $envNames "clientKey" | default "") -}}
+          {{- if and $target $tlsEnabled $keySecret (not (hasKey $existingEnv $target)) -}}
+            {{- $generatedEnv = append $generatedEnv (dict "name" $target "valueFrom" (dict "secretKeyRef" (dict "name" $keySecret "key" $keyKey))) -}}
+            {{- $_ := set $existingEnv $target true -}}
+          {{- end -}}
+          {{- if $generatedEnv -}}
+            {{- $_ := set $merged "env" (concat $generatedEnv $env) -}}
+          {{- end -}}
         {{- end -}}
       {{- end -}}
     {{- end -}}

@@ -373,6 +373,143 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
   {{- end -}}
 
+  {{/* schema registry service binding validation */}}
+  {{- range $svcKey, $svc := .Values.services -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "schemaRegistry") -}}
+      {{- $binding := index $svc "schemaRegistry" -}}
+      {{- $bindingPath := printf "services.%s.schemaRegistry" $svcKey -}}
+      {{- if not (kindIs "map" $binding) -}}
+        {{- fail (printf "%s must be a map (got %v)" $bindingPath $binding) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $binding "path" $bindingPath "allowed" (list "mode" "configMapName" "envNames") "hint" "inline credentials are not supported; configure kafka.schemaRegistry auth/TLS Secret references") -}}
+      {{- $mode := $binding.mode -}}
+      {{- if not (kindIs "string" $mode) -}}
+        {{- fail (printf "%s.mode must be one of envFrom, env (got %v)" $bindingPath $mode) -}}
+      {{- end -}}
+      {{- if not (has $mode (list "envFrom" "env")) -}}
+        {{- fail (printf "%s.mode must be one of envFrom, env (got %v)" $bindingPath $mode) -}}
+      {{- end -}}
+      {{- $configMapRaw := index $binding "configMapName" -}}
+      {{- if not (kindIs "string" $configMapRaw) -}}
+        {{- fail (printf "%s.configMapName must be a valid Kubernetes ConfigMap name (got %v)" $bindingPath $configMapRaw) -}}
+      {{- end -}}
+      {{- $configMapName := $configMapRaw | toString -}}
+      {{- $kafkaTop := $.Values.kafka | default dict -}}
+      {{- $sr := dict -}}
+      {{- if and (kindIs "map" $kafkaTop) (kindIs "map" (index $kafkaTop "schemaRegistry")) -}}
+        {{- $sr = index $kafkaTop "schemaRegistry" -}}
+      {{- end -}}
+      {{- if $configMapName -}}
+        {{- include "ksvc.validate.configMapName" (dict "value" $configMapName "path" (printf "%s.configMapName" $bindingPath)) -}}
+      {{- else -}}
+        {{- if not ($sr.enabled | default false) -}}
+          {{- fail (printf "%s.configMapName is empty but kafka.schemaRegistry.enabled is false — set configMapName to reference an existing Schema Registry connection ConfigMap or enable kafka.schemaRegistry" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.configMapName" (dict "value" (include "ksvc.kafkaSchemaRegistryConfigName" $) "path" (printf "%s.configMapName" $bindingPath)) -}}
+      {{- end -}}
+      {{- $envNames := $binding.envNames | default dict -}}
+      {{- if not (kindIs "map" $envNames) -}}
+        {{- fail (printf "%s.envNames must be a map (got %v)" $bindingPath $envNames) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $envNames "path" (printf "%s.envNames" $bindingPath) "allowed" (list "endpoint" "compatibility" "token" "caCert" "clientCert" "clientKey")) -}}
+      {{- $seenTargets := dict -}}
+      {{- $targetCount := 0 -}}
+      {{- range $field := list "endpoint" "compatibility" "token" "caCert" "clientCert" "clientKey" -}}
+        {{- $targetRaw := index $envNames $field -}}
+        {{- if kindIs "invalid" $targetRaw -}}{{- $targetRaw = "" -}}{{- end -}}
+        {{- if not (kindIs "string" $targetRaw) -}}
+          {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field $targetRaw) -}}
+        {{- end -}}
+        {{- $target := $targetRaw | toString -}}
+        {{- if $target -}}
+          {{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $target) -}}
+            {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field $target) -}}
+          {{- end -}}
+          {{- if hasKey $seenTargets $target -}}
+            {{- fail (printf "%s.envNames contains duplicate target %s" $bindingPath $target) -}}
+          {{- end -}}
+          {{- $_ := set $seenTargets $target true -}}
+          {{- $targetCount = add $targetCount 1 -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if and (eq $mode "env") (eq $targetCount 0) -}}
+        {{- fail (printf "%s.envNames must set at least one variable name when mode=env" $bindingPath) -}}
+      {{- end -}}
+      {{- $srAuth := dict -}}
+      {{- if kindIs "map" (index $sr "auth") -}}{{- $srAuth = index $sr "auth" -}}{{- end -}}
+      {{- $srTls := dict -}}
+      {{- if kindIs "map" (index $sr "tls") -}}{{- $srTls = index $sr "tls" -}}{{- end -}}
+      {{- $srAuthSecret := dict -}}
+      {{- if kindIs "map" (index $srAuth "existingSecret") -}}{{- $srAuthSecret = index $srAuth "existingSecret" -}}{{- end -}}
+      {{- $authEnabled := index $srAuth "enabled" | default false -}}
+      {{- $authSecretName := index $srAuthSecret "name" | default "" | toString -}}
+      {{- $tokenKey := index $srAuth "tokenKey" | default "" | toString -}}
+      {{- $tokenTarget := toString (index $envNames "token" | default "") -}}
+      {{- if $tokenTarget -}}
+        {{- if not $authEnabled -}}
+          {{- fail (printf "%s.envNames.token is set but kafka.schemaRegistry.auth.enabled is false — enable auth and reference an existing Secret, or set envNames.token to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- if not $authSecretName -}}
+          {{- fail (printf "%s.envNames.token is set but kafka.schemaRegistry.auth.existingSecret.name is empty — configure an auth Secret or set envNames.token to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $authSecretName "path" "kafka.schemaRegistry.auth.existingSecret.name") -}}
+        {{- if not $tokenKey -}}
+          {{- fail "kafka.schemaRegistry.auth.tokenKey is required and must be non-empty when kafka.schemaRegistry.auth.enabled=true" -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $tokenKey "path" "kafka.schemaRegistry.auth.tokenKey") -}}
+      {{- end -}}
+      {{- $tlsEnabled := index $srTls "enabled" | default false -}}
+      {{- $caCertSecret := index $srTls "caCertSecret" | default "" | toString -}}
+      {{- $caCertKey := index $srTls "caCertKey" | default "" | toString -}}
+      {{- $certSecret := index $srTls "certSecret" | default "" | toString -}}
+      {{- $certKey := index $srTls "certKey" | default "" | toString -}}
+      {{- $keySecret := index $srTls "keySecret" | default "" | toString -}}
+      {{- $keyKey := index $srTls "keyKey" | default "" | toString -}}
+      {{- $caTarget := toString (index $envNames "caCert" | default "") -}}
+      {{- if $caTarget -}}
+        {{- if not $tlsEnabled -}}
+          {{- fail (printf "%s.envNames.caCert is set but kafka.schemaRegistry.tls.enabled is false — enable TLS or set envNames.caCert to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- if not $caCertSecret -}}
+          {{- fail (printf "%s.envNames.caCert is set but kafka.schemaRegistry.tls.caCertSecret is empty — configure a CA certificate Secret or set envNames.caCert to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $caCertSecret "path" "kafka.schemaRegistry.tls.caCertSecret") -}}
+        {{- if not $caCertKey -}}
+          {{- fail "kafka.schemaRegistry.tls.caCertKey is required when kafka.schemaRegistry.tls.caCertSecret is set" -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $caCertKey "path" "kafka.schemaRegistry.tls.caCertKey") -}}
+      {{- end -}}
+      {{- $clientCertTarget := toString (index $envNames "clientCert" | default "") -}}
+      {{- if $clientCertTarget -}}
+        {{- if not $tlsEnabled -}}
+          {{- fail (printf "%s.envNames.clientCert is set but kafka.schemaRegistry.tls.enabled is false — enable TLS or set envNames.clientCert to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- if not $certSecret -}}
+          {{- fail (printf "%s.envNames.clientCert is set but kafka.schemaRegistry.tls.certSecret is empty — configure a client certificate/key pair or set envNames.clientCert to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $certSecret "path" "kafka.schemaRegistry.tls.certSecret") -}}
+        {{- if not $certKey -}}
+          {{- fail "kafka.schemaRegistry.tls.certKey is required when kafka.schemaRegistry.tls.certSecret is set" -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $certKey "path" "kafka.schemaRegistry.tls.certKey") -}}
+      {{- end -}}
+      {{- $clientKeyTarget := toString (index $envNames "clientKey" | default "") -}}
+      {{- if $clientKeyTarget -}}
+        {{- if not $tlsEnabled -}}
+          {{- fail (printf "%s.envNames.clientKey is set but kafka.schemaRegistry.tls.enabled is false — enable TLS or set envNames.clientKey to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- if not $keySecret -}}
+          {{- fail (printf "%s.envNames.clientKey is set but kafka.schemaRegistry.tls.keySecret is empty — configure a client certificate/key pair or set envNames.clientKey to \"\" to skip it" $bindingPath) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $keySecret "path" "kafka.schemaRegistry.tls.keySecret") -}}
+        {{- if not $keyKey -}}
+          {{- fail "kafka.schemaRegistry.tls.keyKey is required when kafka.schemaRegistry.tls.keySecret is set" -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretKey" (dict "value" $keyKey "path" "kafka.schemaRegistry.tls.keyKey") -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+
   {{/* postgres backup validation */}}
   {{- if and .Values.postgres.enabled .Values.postgres.backup.enabled (not .Values.postgres.backup.objectStore.destinationPath) -}}
     {{- fail "postgres.backup.objectStore.destinationPath is required when postgres backup is enabled" -}}
@@ -1194,6 +1331,17 @@ ksvc.validate.secretName — Validate a referenced Kubernetes Secret name
 {{- end }}
 
 {{/*
+ksvc.validate.configMapName — Validate a referenced Kubernetes ConfigMap name
+(DNS-1123 subdomain, each dot-separated label 1-63 characters, max 253 total).
+*/}}
+{{- define "ksvc.validate.configMapName" -}}
+{{- $v := .value | default "" | toString -}}
+{{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$" $v)) -}}
+  {{- fail (printf "%s must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got %v)" .path .value) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 ksvc.validate.secretKey — Validate a referenced Kubernetes Secret data key.
 */}}
 {{- define "ksvc.validate.secretKey" -}}
@@ -1282,5 +1430,28 @@ that the existing range checks (>= 0 / >= 1) keep producing their original messa
   {{- end -}}
 {{- else if or (kindIs "bool" $v) (kindIs "slice" $v) (kindIs "map" $v) (kindIs "invalid" $v) -}}
   {{- fail (printf "%s must be an integer (got %v)" .path $v) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+ksvc.validate.serviceSchemaRegistryShapes — Validate service schemaRegistry
+binding nesting shapes before defaults are merged. Consumer wrapper charts can
+bypass values.schema.json, so non-map values would otherwise fail with cryptic
+merge errors or be silently ignored.
+*/}}
+{{- define "ksvc.validate.serviceSchemaRegistryShapes" -}}
+{{- $services := .Values.services -}}
+{{- if kindIs "map" $services -}}
+  {{- range $svcKey, $svc := $services -}}
+    {{- if and (kindIs "map" $svc) (hasKey $svc "schemaRegistry") -}}
+      {{- $binding := index $svc "schemaRegistry" -}}
+      {{- if not (kindIs "map" $binding) -}}
+        {{- fail (printf "services.%s.schemaRegistry must be a map (got %v)" $svcKey $binding) -}}
+      {{- end -}}
+      {{- if and (hasKey $binding "envNames") (not (kindIs "map" (index $binding "envNames"))) -}}
+        {{- fail (printf "services.%s.schemaRegistry.envNames must be a map (got %v)" $svcKey (index $binding "envNames")) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 {{- end }}

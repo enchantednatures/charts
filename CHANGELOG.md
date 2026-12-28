@@ -10,6 +10,30 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.8.0] - 2026-12-28
+
+### Added
+
+- **Experimental:** `services.<key>.schemaRegistry` binds a Knative Service or
+  Deployment to the chart-managed
+  `<release>-schema-registry-connection` ConfigMap when
+  `kafka.schemaRegistry.enabled: true`, or to an explicit external ConfigMap via
+  `configMapName`. The binding injects `endpoint` and `compatibility` through
+  `configMapKeyRef` and optional auth/TLS Secret values through `secretKeyRef`;
+  token and certificate values are never copied into ConfigMaps or env values.
+- Configurable `envNames` targets for `endpoint`, `compatibility`, `token`,
+  `caCert`, `clientCert`, and `clientKey` (an empty target skips a variable),
+  deterministic generated ordering before existing `env` entries for `$(VAR)`
+  expansion, and existing `env` entries winning on target-name conflicts.
+  `mode: envFrom` injects the connection ConfigMap and configured auth/TLS
+  Secret refs with deduplication.
+- Render-time validation for Schema Registry service bindings, including
+  ConfigMap/Secret/env names, duplicate targets, malformed shapes, unknown
+  fields, missing auth/TLS configuration for requested variables, and invalid
+  Secret keys. Unit tests cover Knative and Deployment workloads, chart-managed
+  and external ConfigMaps, env/envFrom, overrides, skips, conflicts, auth/TLS
+  combinations, and validation.
+
 ## [2.7.0] - 2026-12-26
 
 ### Added
