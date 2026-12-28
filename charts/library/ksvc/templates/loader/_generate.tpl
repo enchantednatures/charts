@@ -10,6 +10,7 @@ merged. We must apply defaults explicitly before rendering.
   {{/* Validate shapes before defaults are merged so non-map values are not
        silently replaced or allowed to fail with cryptic template errors. */}}
   {{- include "ksvc.validate.kafkaSchemaRegistryShapes" . -}}
+  {{- include "ksvc.validate.postgresShapes" . -}}
 
   {{/* ============================================================ */}}
   {{/* Apply defaults for values not provided by the consumer       */}}
@@ -79,6 +80,10 @@ merged. We must apply defaults explicitly before rendering.
   {{- if and .Values.postgres .Values.postgres.enabled }}
 ---
   {{- include "ksvc.class.cnpgCluster" . | nindent 0 }}
+    {{- range $key, $database := (.Values.postgres.databases | default dict) }}
+---
+  {{- include "ksvc.class.cnpgDatabase" (dict "root" $ "key" $key "database" $database) | nindent 0 }}
+    {{- end }}
     {{- if and .Values.postgres.pooler .Values.postgres.pooler.enabled }}
 ---
   {{- include "ksvc.class.cnpgPooler" . | nindent 0 }}
@@ -917,6 +922,8 @@ Uses mustMergeOverwrite: consumer values take precedence over defaults.
     "parameters" (dict "ssl" "on" "ssl_min_protocol_version" "TLSv1.3" "ssl_max_protocol_version" "TLSv1.3" "shared_buffers" "2Gi" "max_connections" "300" "synchronous_commit" "remote_apply" "synchronous_standby_names" "ANY 1 (*)" "archive_timeout" "5min" "wal_compression" "on")
     "sharedPreloadLibraries" (list "pg_stat_statements")
     "postInitSQL" (list "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;")
+    "databases" (dict)
+    "roles" (dict)
     "resources" (dict "requests" (dict "cpu" "1" "memory" "2Gi") "limits" (dict "cpu" "2" "memory" "4Gi"))
     "storage" (dict "size" "200Gi" "storageClassName" "standard")
     "pooler" (dict "enabled" true "instances" 3 "type" "rw" "poolMode" "transaction"

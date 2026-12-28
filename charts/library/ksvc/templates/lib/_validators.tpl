@@ -391,6 +391,177 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
   {{- end -}}
 
+  {{/* postgres declarative databases and managed roles validation */}}
+  {{- $pgDatabases := .Values.postgres.databases | default dict -}}
+  {{- $pgRoles := .Values.postgres.roles | default dict -}}
+  {{- if or (gt (len $pgDatabases) 0) (gt (len $pgRoles) 0) -}}
+    {{- if not .Values.postgres.enabled -}}
+      {{- fail "postgres.databases and postgres.roles require postgres.enabled=true" -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $dbNames := dict -}}
+  {{- $dbOwners := dict -}}
+  {{- if gt (len $pgDatabases) 0 -}}
+    {{- range $key, $db := $pgDatabases -}}
+      {{- if or (gt (len $key) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $key)) -}}
+        {{- fail (printf "postgres.databases.%s must be a DNS-1123 label (lowercase letters, digits, '-' or '_' is not allowed; max 63 characters)" $key) -}}
+      {{- end -}}
+      {{- if not (kindIs "map" $db) -}}
+        {{- fail (printf "postgres.databases.%s must be a map (got %v)" $key $db) -}}
+      {{- end -}}
+      {{- $dbName := ($db.name | default $key) | toString -}}
+      {{- if or (not (regexMatch "^[A-Za-z_][A-Za-z0-9_$-]*$" $dbName)) (gt (len $dbName) 63) -}}
+        {{- fail (printf "postgres.databases.%s.name must be a valid PostgreSQL identifier (letters, digits, '_', '$' or '-', starting with a letter or '_', max 63 characters) (got %v)" $key $dbName) -}}
+      {{- end -}}
+      {{- $dbNameLower := lower $dbName -}}
+      {{- if has $dbNameLower (list "postgres" "template0" "template1") -}}
+        {{- fail (printf "postgres.databases.%s.name: %s is a reserved PostgreSQL database name" $key $dbName) -}}
+      {{- end -}}
+      {{- if hasKey $dbNames $dbNameLower -}}
+        {{- fail (printf "postgres.databases.%s.name duplicates %s from postgres.databases.%s (database names must be unique)" $key $dbName (index $dbNames $dbNameLower)) -}}
+      {{- end -}}
+      {{- $_ := set $dbNames $dbNameLower $key -}}
+      {{- $owner := $db.owner | default "" | toString -}}
+      {{- if not $owner -}}
+        {{- fail (printf "postgres.databases.%s.owner is required when postgres.databases is set" $key) -}}
+      {{- end -}}
+      {{- if or (not (regexMatch "^[A-Za-z_][A-Za-z0-9_$-]*$" $owner)) (gt (len $owner) 63) -}}
+        {{- fail (printf "postgres.databases.%s.owner must be a valid PostgreSQL role name (got %v)" $key $owner) -}}
+      {{- end -}}
+      {{- $_ := set $dbOwners $key $owner -}}
+      {{- if hasKey $db "encoding" -}}
+        {{- if or (not (kindIs "string" $db.encoding)) (not $db.encoding) -}}
+          {{- fail (printf "postgres.databases.%s.encoding must be a non-empty string" $key) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if hasKey $db "template" -}}
+        {{- if or (not (kindIs "string" $db.template)) (not $db.template) -}}
+          {{- fail (printf "postgres.databases.%s.template must be a non-empty string" $key) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if hasKey $db "ensure" -}}
+        {{- if not (has $db.ensure (list "present" "absent")) -}}
+          {{- fail (printf "postgres.databases.%s.ensure must be present or absent (got %v)" $key $db.ensure) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $pgRoleNames := dict -}}
+  {{- $pgInRoles := dict -}}
+  {{- if gt (len $pgRoles) 0 -}}
+    {{- range $key, $role := $pgRoles -}}
+      {{- if or (gt (len $key) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $key)) -}}
+        {{- fail (printf "postgres.roles.%s must be a DNS-1123 label (lowercase letters, digits or '-', max 63 characters)" $key) -}}
+      {{- end -}}
+      {{- if not (kindIs "map" $role) -}}
+        {{- fail (printf "postgres.roles.%s must be a map (got %v)" $key $role) -}}
+      {{- end -}}
+      {{- $roleName := ($role.name | default $key) | toString -}}
+      {{- if or (not (regexMatch "^[A-Za-z_][A-Za-z0-9_$-]*$" $roleName)) (gt (len $roleName) 63) -}}
+        {{- fail (printf "postgres.roles.%s.name must be a valid PostgreSQL role name (letters, digits, '_', '$' or '-', starting with a letter or '_', max 63 characters) (got %v)" $key $roleName) -}}
+      {{- end -}}
+      {{- $roleNameLower := lower $roleName -}}
+      {{- if or (has $roleNameLower (list "postgres" "streaming_replica" "cnpg_pooler_pgbouncer")) (hasPrefix "pg_" $roleNameLower) (hasPrefix "cnpg_" $roleNameLower) -}}
+        {{- fail (printf "postgres.roles.%s.name: %s is a reserved/internal PostgreSQL or CloudNativePG role name" $key $roleName) -}}
+      {{- end -}}
+      {{- if hasKey $pgRoleNames $roleNameLower -}}
+        {{- fail (printf "postgres.roles.%s.name duplicates %s from postgres.roles.%s (role names must be unique)" $key $roleName (index $pgRoleNames $roleNameLower)) -}}
+      {{- end -}}
+      {{- $_ := set $pgRoleNames $roleNameLower $key -}}
+      {{- $login := true -}}
+      {{- if hasKey $role "login" -}}
+        {{- if not (kindIs "bool" $role.login) -}}
+          {{- fail (printf "postgres.roles.%s.login must be a boolean (got %v)" $key $role.login) -}}
+        {{- end -}}
+        {{- $login = $role.login -}}
+      {{- end -}}
+      {{- if hasKey $role "createdb" -}}
+        {{- if not (kindIs "bool" $role.createdb) -}}
+          {{- fail (printf "postgres.roles.%s.createdb must be a boolean (got %v)" $key $role.createdb) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if hasKey $role "superuser" -}}
+        {{- if not (kindIs "bool" $role.superuser) -}}
+          {{- fail (printf "postgres.roles.%s.superuser must be a boolean (got %v)" $key $role.superuser) -}}
+        {{- end -}}
+        {{- if $role.superuser -}}
+          {{- fail (printf "postgres.roles.%s.superuser=true is not allowed; managed roles must not be PostgreSQL superusers" $key) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if hasKey $role "ensure" -}}
+        {{- if not (has $role.ensure (list "present" "absent")) -}}
+          {{- fail (printf "postgres.roles.%s.ensure must be present or absent (got %v)" $key $role.ensure) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if hasKey $role "connectionLimit" -}}
+        {{- include "ksvc.validate.requireInteger" (dict "value" $role.connectionLimit "path" (printf "postgres.roles.%s.connectionLimit" $key)) -}}
+        {{- if lt (int $role.connectionLimit) -1 -}}
+          {{- fail (printf "postgres.roles.%s.connectionLimit must be >= -1 (got %v)" $key $role.connectionLimit) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if hasKey $role "inRoles" -}}
+        {{- if not (kindIs "slice" $role.inRoles) -}}
+          {{- fail (printf "postgres.roles.%s.inRoles must be a list of role names (got %v)" $key $role.inRoles) -}}
+        {{- end -}}
+        {{- range $inRole := $role.inRoles -}}
+          {{- if or (not (kindIs "string" $inRole)) (not $inRole) -}}
+            {{- fail (printf "postgres.roles.%s.inRoles entries must be non-empty role name strings (got %v)" $key $inRole) -}}
+          {{- end -}}
+          {{- if eq $inRole $roleName -}}
+            {{- fail (printf "postgres.roles.%s.inRoles cannot reference the role itself (%s)" $key $roleName) -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $_ := set $pgInRoles $key $role.inRoles -}}
+      {{- end -}}
+      {{- $hasPasswordSecret := hasKey $role "passwordSecret" -}}
+      {{- if $hasPasswordSecret -}}
+        {{- $secretRef := $role.passwordSecret -}}
+        {{- if not (kindIs "map" $secretRef) -}}
+          {{- fail (printf "postgres.roles.%s.passwordSecret must be a map with a name field (got %v)" $key $secretRef) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $secretRef "path" (printf "postgres.roles.%s.passwordSecret" $key) "allowed" (list "name") "hint" "credentials are referenced from an existing Secret; plaintext passwords and inline keys are not supported") -}}
+        {{- $secretName := $secretRef.name | default "" | toString -}}
+        {{- if not $secretName -}}
+          {{- fail (printf "postgres.roles.%s.passwordSecret.name is required" $key) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.secretName" (dict "value" $secretName "path" (printf "postgres.roles.%s.passwordSecret.name" $key)) -}}
+      {{- else if $login -}}
+        {{- fail (printf "postgres.roles.%s.passwordSecret.name is required for login roles; reference an existing kubernetes.io/basic-auth Secret" $key) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $key, $inRoles := $pgInRoles -}}
+      {{- range $inRole := $inRoles -}}
+        {{- if and (not (hasKey $pgRoleNames (lower $inRole))) (not (hasPrefix "pg_" (lower $inRole))) -}}
+          {{- fail (printf "postgres.roles.%s.inRoles references '%s' which is not declared in postgres.roles and is not a predefined pg_* role" $key $inRole) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- range $key, $owner := $dbOwners | default dict -}}
+    {{- if not (hasKey $pgRoleNames (lower $owner)) -}}
+      {{- fail (printf "postgres.databases.%s.owner references role '%s' which is not declared in postgres.roles" $key $owner) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if and (or (gt (len $pgDatabases) 0) (gt (len $pgRoles) 0)) .Values.postgres.postInitSQL -}}
+    {{- range $statement := .Values.postgres.postInitSQL -}}
+      {{- $sql := toString $statement -}}
+      {{- $sqlLower := lower $sql -}}
+      {{- if regexMatch "(^|[^a-z0-9_])(create|alter|drop)[[:space:]]+(role|user|group|database)([^a-z0-9_]|$)" $sqlLower -}}
+        {{- fail (printf "postgres.postInitSQL must not create, alter, or drop roles/databases when postgres.roles or postgres.databases is set; declare them in those maps instead (got %q)" $sql) -}}
+      {{- end -}}
+      {{- range $roleNameLower, $_ := $pgRoleNames -}}
+        {{- if regexMatch (printf "(^|[^a-z0-9_])%s([^a-z0-9_]|$)" (regexQuoteMeta $roleNameLower)) $sqlLower -}}
+          {{- fail (printf "postgres.postInitSQL references managed role %q; postInitSQL runs during bootstrap before CNPG reconciles postgres.roles (got %q)" $roleNameLower $sql) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- range $dbNameLower, $dbKey := $dbNames | default dict -}}
+        {{- if regexMatch (printf "(^|[^a-z0-9_])%s([^a-z0-9_]|$)" (regexQuoteMeta $dbNameLower)) $sqlLower -}}
+          {{- fail (printf "postgres.postInitSQL references managed database %q from postgres.databases.%s; postInitSQL runs during bootstrap before CNPG reconciles Database resources (got %q)" $dbNameLower $dbKey $sql) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+
   {{/* postgres instance count validation */}}
   {{- if .Values.postgres.enabled -}}
     {{- include "ksvc.validate.requireInteger" (dict "value" .Values.postgres.instances "path" "postgres.instances") -}}
@@ -1262,6 +1433,51 @@ defaults, and unknown keys (including inline credentials) would be ignored.
   {{- end -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+ksvc.validate.postgresShapes — Validate postgres.databases and postgres.roles
+nesting shapes and reject unknown/plaintext credential keys before defaults are
+merged. Consumer wrapper charts can bypass values.schema.json, and non-map
+values would otherwise fail with cryptic template errors or be silently
+replaced by defaults.
+*/}}
+{{- define "ksvc.validate.postgresShapes" -}}
+{{- $pg := .Values.postgres -}}
+{{- if and $pg (not (kindIs "map" $pg)) -}}
+  {{- fail (printf "postgres must be a map (got %v)" $pg) -}}
+{{- end -}}
+{{- if and (kindIs "map" $pg) (hasKey $pg "databases") -}}
+  {{- $databases := $pg.databases -}}
+  {{- if not (kindIs "map" $databases) -}}
+    {{- fail (printf "postgres.databases must be a map (got %v)" $databases) -}}
+  {{- end -}}
+  {{- range $key, $db := $databases -}}
+    {{- if not (kindIs "map" $db) -}}
+      {{- fail (printf "postgres.databases.%s must be a map (got %v)" $key $db) -}}
+    {{- end -}}
+    {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $db "path" (printf "postgres.databases.%s" $key) "allowed" (list "name" "owner" "encoding" "template" "ensure") "hint" "plaintext SQL or credentials are not supported") -}}
+  {{- end -}}
+{{- end -}}
+{{- if and (kindIs "map" $pg) (hasKey $pg "roles") -}}
+  {{- $roles := $pg.roles -}}
+  {{- if not (kindIs "map" $roles) -}}
+    {{- fail (printf "postgres.roles must be a map (got %v)" $roles) -}}
+  {{- end -}}
+  {{- range $key, $role := $roles -}}
+    {{- if not (kindIs "map" $role) -}}
+      {{- fail (printf "postgres.roles.%s must be a map (got %v)" $key $role) -}}
+    {{- end -}}
+    {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $role "path" (printf "postgres.roles.%s" $key) "allowed" (list "name" "login" "createdb" "superuser" "inRoles" "connectionLimit" "ensure" "passwordSecret") "hint" "plaintext passwords are not supported; reference an existing Secret via passwordSecret.name") -}}
+    {{- if hasKey $role "passwordSecret" -}}
+      {{- $secretRef := $role.passwordSecret -}}
+      {{- if not (kindIs "map" $secretRef) -}}
+        {{- fail (printf "postgres.roles.%s.passwordSecret must be a map with a name field (got %v)" $key $secretRef) -}}
+      {{- end -}}
+      {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $secretRef "path" (printf "postgres.roles.%s.passwordSecret" $key) "allowed" (list "name") "hint" "credentials are referenced from an existing Secret; plaintext passwords and inline keys are not supported") -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 ksvc.validate.requireInteger — Reject non-integer numeric values before they are

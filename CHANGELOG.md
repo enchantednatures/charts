@@ -10,6 +10,29 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.8.0] - 2026-12-28
+
+### Added
+
+- `postgres.databases` declares logical databases rendered as CloudNativePG
+  `Database` resources (`postgresql.cnpg.io/v1`), with deterministic
+  `<release>-<key>` resource names and optional `name`, `encoding`, `template`,
+  and `ensure` fields. `owner` must reference a role declared in
+  `postgres.roles`.
+- `postgres.roles` declares CloudNativePG managed roles rendered under
+  `Cluster.spec.managed.roles`, supporting `login`, `createdb`, `inRoles`,
+  `connectionLimit`, and `ensure`. Credentials are referenced only through
+  existing Secrets via `passwordSecret.name`; plaintext passwords and inline
+  keys are rejected, `superuser: true` is rejected, and reserved/internal role
+  and database names are validated.
+- Render-time validation rejects dangling database-owner and `inRoles`
+  references, duplicate role/database names, malformed Secret names, managed
+  identities configured while PostgreSQL is disabled, and `postgres.postInitSQL`
+  statements that create roles/databases or reference managed roles before
+  bootstrap reconciliation. Leaving both maps empty renders exactly as before.
+- Schema, unit tests, and the `examples/postgres-only` reference example now
+  cover declarative databases and managed roles.
+
 ## [2.7.0] - 2026-12-26
 
 ### Added

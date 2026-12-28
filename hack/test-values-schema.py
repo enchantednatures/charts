@@ -731,6 +731,45 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         mutate(["lakehouse", "gravitino", "iceberg", "port"], 70000),
         "is greater than the maximum of 65535",
     ),
+    (
+        "postgres database entry requires owner",
+        mutate(["postgres", "databases"], {"app": {"name": "app"}}),
+        "'owner' is a required property",
+    ),
+    (
+        "postgres role rejects plaintext password",
+        mutate(
+            ["postgres", "roles"],
+            {"api": {"password": "secret"}},
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "postgres role rejects superuser true",
+        mutate(
+            ["postgres", "roles"],
+            {
+                "api": {
+                    "superuser": True,
+                    "passwordSecret": {"name": "api-db-credentials"},
+                }
+            },
+        ),
+        "True is not one of [False]",
+    ),
+    (
+        "postgres role passwordSecret must name a valid Secret",
+        mutate(
+            ["postgres", "roles"],
+            {"api": {"passwordSecret": {"name": "Invalid_Name"}}},
+        ),
+        "does not match",
+    ),
+    (
+        "postgres database key must be a DNS-1123 label",
+        mutate(["postgres", "databases"], {"Bad_Key": {"owner": "api"}}),
+        "does not match",
+    ),
 ]
 
 # (description, values) pairs that must validate.

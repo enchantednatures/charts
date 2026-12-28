@@ -63,6 +63,7 @@ KNATIVE_SERVING_CRDS := https://github.com/knative/serving/releases/download/kna
 CNPG_CRD_BASE := https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/$(CNPG_RELEASE)/config/crd/bases
 CNPG_CRDS := \
 	$(CNPG_CRD_BASE)/postgresql.cnpg.io_clusters.yaml \
+	$(CNPG_CRD_BASE)/postgresql.cnpg.io_databases.yaml \
 	$(CNPG_CRD_BASE)/postgresql.cnpg.io_poolers.yaml \
 	$(CNPG_CRD_BASE)/postgresql.cnpg.io_scheduledbackups.yaml \
 	https://raw.githubusercontent.com/cloudnative-pg/plugin-barman-cloud/$(BARMAN_PLUGIN_VERSION)/config/crd/bases/barmancloud.cnpg.io_objectstores.yaml

@@ -42,7 +42,7 @@ Consumer Chart
                     ├── ObjectBucketClaim (per objectBuckets entry, opt-in)
                     ├── CephBucketTopic + CephBucketNotification (per enabled event, opt-in)
                     ├── KafkaTopic/Topic for bucket notifications and publish topics (managed Kafka, opt-in)
-                    ├── CNPG Cluster, Pooler, Backup, ObjectStore, PodMonitor, Alerts
+                    ├── CNPG Cluster, Database (per postgres.databases entry), Pooler, Backup, ObjectStore, PodMonitor, Alerts
                     ├── Dragonfly
                     └── Gravitino Deployment, Service, ConfigMaps, optional PDB (lakehouse.gravitino.enabled, opt-in)
 ```
@@ -65,6 +65,7 @@ Consumer Chart
 | Trigger DLQ Service | `<release>-<trigger-key>-trigger-dlq` (per trigger with `dlq.enabled: true`) |
 | PingSource | `<release>-<source-key>-ping-source` (per `pingsources` entry) |
 | CNPG Cluster | `<release>` (global) |
+| CNPG Database | `<release>-<key>` (per `postgres.databases` entry) |
 | Dragonfly | `<release>` (global) |
 | Gravitino Deployment / Service / PDB (opt-in) | `<release>-gravitino` (global) |
 | Gravitino server ConfigMap (opt-in) | `<release>-gravitino-config` |
@@ -128,7 +129,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
 | **Kafka Triggers (opt-in)** | Trigger + optional Knative Service DLQ (per entry in `kafka.triggers`) | Per-trigger |
 | **Schema Registry (opt-in)** | Connection ConfigMap (when `kafka.schemaRegistry.enabled: true`; external registry references only) | Global |
 | **PingSource** | PingSource (per entry in `pingsources`) | Per-source |
-| **PostgreSQL** | Cluster, Pooler, ObjectStore, ScheduledBackup, PodMonitor, PrometheusRule | Global |
+| **PostgreSQL** | Cluster, Database (per `postgres.databases` entry), Pooler, ObjectStore, ScheduledBackup, PodMonitor, PrometheusRule | Global |
 | **DragonflyDB** | Dragonfly | Global |
 | **Gravitino/Iceberg (opt-in)** | Deployment, Service, server ConfigMap, connection ConfigMap, optional PodDisruptionBudget | Global |
 | **Object Buckets (opt-in)** | ObjectBucketClaim (per entry in `objectBuckets`) | Global |
@@ -952,6 +953,20 @@ postgres:
   storage:
     size: "100Gi"
     storageClassName: "standard"
+  roles:
+    api:
+      login: true
+      createdb: false
+      connectionLimit: 50
+      passwordSecret:
+        name: api-postgres-credentials
+  databases:
+    api:
+      name: api
+      owner: api
+      encoding: UTF8
+      template: template0
+      ensure: present
   backup:
     enabled: true
     schedule: "0 3 * * *"
@@ -983,6 +998,64 @@ postgres:
 ```
 
 The chart labels are always applied; entries under `labels` are merged over them.
+
+## PostgreSQL Databases and Managed Roles
+
+`postgres.databases` and `postgres.roles` declare per-service logical databases
+and least-privilege managed roles without hand-written bootstrap SQL. Both maps
+are opt-in and default to `{}`; when both are empty, the chart renders no
+`Database` resources or managed roles and existing output is unchanged.
+
+```yaml
+postgres:
+  enabled: true
+  roles:
+    api:
+      name: api                 # optional; defaults to the map key
+      login: true               # default true
+      createdb: false           # default false
+      superuser: false          # must be false; true is rejected
+      connectionLimit: 50       # optional; -1 means unlimited
+      inRoles:                  # optional; declared roles or predefined pg_* roles
+        - app_readers
+      passwordSecret:
+        name: api-postgres-credentials  # existing kubernetes.io/basic-auth Secret
+    app_readers:
+      login: false
+  databases:
+    api:
+      name: api                 # optional; defaults to the map key
+      owner: api                # required; must reference postgres.roles
+      encoding: UTF8            # optional
+      template: template0       # optional
+      ensure: present           # optional: present (default) or absent
+```
+
+*   Each `postgres.databases` map key is a DNS-1123 label. The chart renders one
+    CNPG `Database` (`postgresql.cnpg.io/v1`) named `<release>-<key>` in the
+    release namespace, targeting the chart-managed CNPG Cluster. `spec.name`
+    defaults to the map key and `owner` must name a role declared in
+    `postgres.roles`.
+*   Each `postgres.roles` map key is a DNS-1123 label and defaults the managed
+    role name. Roles render under `Cluster.spec.managed.roles` in sorted map-key
+    order. Login roles require `passwordSecret.name` pointing at an existing
+    `kubernetes.io/basic-auth` Secret that holds `username` and `password`;
+    the chart never accepts or renders plaintext passwords or inline Secret
+    keys.
+*   Validation rejects reserved PostgreSQL/CloudNativePG role names
+    (`postgres`, `streaming_replica`, `cnpg_pooler_pgbouncer`, `pg_*`,
+    `cnpg_*`), reserved database names (`postgres`, `template0`, `template1`),
+    duplicate effective role/database names, dangling database-owner and
+    `inRoles` references, self-membership, `superuser: true`, malformed Secret
+    names, and maps configured while `postgres.enabled` is false.
+*   `postgres.postInitSQL` runs during bootstrap before CNPG reconciles managed
+    roles and `Database` resources. When either map is non-empty, SQL that
+    creates/alters/drops roles or databases, or references a declared managed
+    role or database name, fails rendering; keep init SQL limited to bootstrap
+    extensions/settings such as the default `pg_stat_statements` statement.
+*   Managed role credentials are referenced only through `passwordSecret`; the
+    chart does not create credential Secrets. Supply the `kubernetes.io/basic-auth`
+    Secrets (or use External Secrets/Sealed Secrets) before enabling roles.
 
 ## Kyverno Admission Policies (Opt-In)
 

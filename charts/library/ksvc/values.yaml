@@ -480,6 +480,45 @@ postgres:
   #   - "ALTER SYSTEM SET log_statement = 'ddl';"
   #   - "ALTER SYSTEM SET log_min_duration_statement = '1000';"
 
+  # -- Map of declarative logical databases rendered as CloudNativePG
+  # `Database` resources (`postgresql.cnpg.io/v1`). Each key is a DNS-1123
+  # label used in the `<release>-<key>` resource name and defaults the Postgres
+  # database name. `owner` is required and must reference a role declared in
+  # `postgres.roles`. Optional `encoding`, `template`, and `ensure`
+  # (`present`/`absent`) map directly to `Database.spec`. When both
+  # `postgres.databases` and `postgres.roles` are empty, no Database resources
+  # or managed roles are rendered and default behavior is unchanged.
+  # Example:
+  #   databases:
+  #     api:
+  #       name: api
+  #       owner: api
+  #       encoding: UTF8
+  #       template: template0
+  #       ensure: present
+  databases: {}
+
+  # -- Map of CloudNativePG managed roles rendered under
+  # `Cluster.spec.managed.roles`. Each key is a DNS-1123 label that defaults
+  # the PostgreSQL role name. Supported fields: optional `name`, `login`
+  # (default `true`), `createdb` (default `false`), `superuser` (must be
+  # `false`; rejected when `true`), `inRoles`, `connectionLimit` (>= -1), and
+  # `ensure` (`present`/`absent`). Login roles require `passwordSecret.name`
+  # referencing an existing `kubernetes.io/basic-auth` Secret; plaintext
+  # passwords are never accepted or rendered. Reserved PostgreSQL and
+  # CloudNativePG role names (`postgres`, `streaming_replica`,
+  # `cnpg_pooler_pgbouncer`, `pg_*`, `cnpg_*`) are rejected.
+  # Example:
+  #   roles:
+  #     api:
+  #       passwordSecret:
+  #         name: api-db-credentials
+  #       login: true
+  #       createdb: false
+  #       inRoles: []
+  #       connectionLimit: 50
+  roles: {}
+
   # -- Cluster CPU/memory requests and limits.
   # @default -- `1`/`2Gi` requests, `2`/`4Gi` limits (see `values.yaml`)
   resources:
