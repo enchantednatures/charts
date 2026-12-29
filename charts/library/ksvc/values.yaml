@@ -301,6 +301,41 @@ services:
     #         secretAccessKey: S3_SECRET_ACCESS_KEY
     objectBuckets: {}
 
+    # -- Lakehouse (Gravitino/Iceberg REST) connection binding for this service.
+    # Opt-in. Configure `lakehouse.gravitino` to inject connection metadata from
+    # the chart-managed connection ConfigMap (`<release>-gravitino-connection`,
+    # when `lakehouse.gravitino.enabled: true`) or an explicit external
+    # ConfigMap via `configMapName`. Supported keys:
+    #   configMapName: existing ConfigMap containing `uri`, `catalog`, and
+    #         `warehouse` keys. Leave empty to use the chart-managed connection
+    #         ConfigMap when `lakehouse.gravitino.enabled: true`.
+    #   envNames: target environment variables for `uri`, `catalog`, and
+    #         `warehouse` keys read via `configMapKeyRef`. Set a target to ""
+    #         to skip that variable. Defaults:
+    #           uri: APP__LAKEHOUSE__REST_URI
+    #           catalog: APP__LAKEHOUSE__CATALOG
+    #           warehouse: APP__LAKEHOUSE__WAREHOUSE
+    #   auth: optional REST auth token from an existing Secret injected via
+    #         `secretKeyRef`. `secretName` is the Secret name; leave empty to
+    #         disable auth. `tokenKey` defaults to `token`, and `envName`
+    #         defaults to `APP__LAKEHOUSE__TOKEN` (empty skips the token).
+    #         Inline credential/token values are not accepted.
+    # Generated variables are placed before existing `env` entries so dependent
+    # `$(VAR)` references expand; existing `env` entries with the same target
+    # name win. Example:
+    #   lakehouse:
+    #     gravitino:
+    #       configMapName: ""
+    #       envNames:
+    #         uri: APP__LAKEHOUSE__REST_URI
+    #         catalog: APP__LAKEHOUSE__CATALOG
+    #         warehouse: APP__LAKEHOUSE__WAREHOUSE
+    #       auth:
+    #         secretName: gravitino-rest-auth
+    #         tokenKey: token
+    #         envName: APP__LAKEHOUSE__TOKEN
+    lakehouse: {}
+
     # -- Container security context (non-root, read-only root fs, drops all
     # capabilities).
     # @default -- see `values.yaml`

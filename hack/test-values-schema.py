@@ -731,6 +731,30 @@ NEGATIVE_CASES: list[tuple[str, dict, str]] = [
         mutate(["lakehouse", "gravitino", "iceberg", "port"], 70000),
         "is greater than the maximum of 65535",
     ),
+    (
+        "service lakehouse binding rejects unknown field",
+        mutate(
+            ["services", "api", "lakehouse", "gravitino"],
+            {"unexpected": True},
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "service lakehouse binding rejects inline auth token",
+        mutate(
+            ["services", "api", "lakehouse", "gravitino"],
+            {"auth": {"secretName": "lakehouse-auth", "token": "inline"}},
+        ),
+        "Additional properties are not allowed",
+    ),
+    (
+        "service lakehouse binding rejects unknown envNames field",
+        mutate(
+            ["services", "api", "lakehouse", "gravitino"],
+            {"envNames": {"endpoint": "LAKEHOUSE_URI"}},
+        ),
+        "Additional properties are not allowed",
+    ),
 ]
 
 # (description, values) pairs that must validate.
@@ -738,6 +762,27 @@ POSITIVE_CASES: list[tuple[str, dict]] = [
     (
         "chart default values",
         load_yaml(CHART_DEFAULTS),
+    ),
+    (
+        "service lakehouse gravitino binding",
+        mutate(
+            ["services", "api", "lakehouse"],
+            {
+                "gravitino": {
+                    "configMapName": "external-gravitino-connection",
+                    "envNames": {
+                        "uri": "APP__LAKEHOUSE__REST_URI",
+                        "catalog": "APP__LAKEHOUSE__CATALOG",
+                        "warehouse": "APP__LAKEHOUSE__WAREHOUSE",
+                    },
+                    "auth": {
+                        "secretName": "lakehouse-auth",
+                        "tokenKey": "token",
+                        "envName": "APP__LAKEHOUSE__TOKEN",
+                    },
+                }
+            },
+        ),
     ),
     (
         "object bucket key of exactly 53 characters",

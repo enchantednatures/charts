@@ -19,10 +19,10 @@ Consumer Chart
               ├── Validators (sink refs, required fields)
               ├── Per-service loop (services map)
               │     ├── Knative Service (default)
-              │     │     ├── Object-bucket env/envFrom binding (opt-in)
+              │     │     ├── Object-bucket and lakehouse env/envFrom bindings (opt-in)
               │     │     └── Flagger Canary (opt-in)
               │     └── Deployment workload (workload.type: Deployment, opt-in)
-              │           ├── apps/v1 Deployment (object-bucket binding, opt-in)
+              │           ├── apps/v1 Deployment (object-bucket and lakehouse bindings, opt-in)
               │           ├── core/v1 Service
               │           └── PodDisruptionBudget (opt-in)
               ├── Kafka Broker (kafka.broker.enabled, opt-in)
@@ -90,7 +90,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
     ```yaml
     dependencies:
       - name: ksvc
-        version: 2.7.0
+        version: 2.8.0
         repository: oci://ghcr.io/enchantednatures/charts
     ```
 
@@ -130,6 +130,7 @@ ObjectBucketClaim names are sanitized the same way as the others: truncated to 6
 | **PostgreSQL** | Cluster, Pooler, ObjectStore, ScheduledBackup, PodMonitor, PrometheusRule | Global |
 | **DragonflyDB** | Dragonfly | Global |
 | **Gravitino/Iceberg (opt-in)** | Deployment, Service, server ConfigMap, connection ConfigMap, optional PodDisruptionBudget | Global |
+| **Lakehouse service binding (opt-in)** | Env entries on the referenced Knative Service or Deployment | Per-service |
 | **Object Buckets (opt-in)** | ObjectBucketClaim (per entry in `objectBuckets`) | Global |
 | **App bucket access (opt-in)** | Env/envFrom entries on the referenced Knative Service or Deployment | Per-service |
 | **Bucket notifications (opt-in)** | CephBucketTopic + CephBucketNotification + KafkaTopic/Topic (per enabled event) | Global |
@@ -147,7 +148,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 | Deployment workload (`workload.type: Deployment`) | Stable | Follows the versioning policy. |
 | PostgreSQL (CloudNativePG) | Stable | Follows the versioning policy. |
 | Dragonfly | Stable | Follows the versioning policy. |
-| Lakehouse Gravitino (`lakehouse.gravitino`) | Experimental | First cut: external JDBC metastore/catalog only, no Iceberg REST auth wiring or service binding yet. |
+| Lakehouse Gravitino (`lakehouse.gravitino`) | Experimental | External JDBC metastore/catalog only; includes opt-in `services.<key>.lakehouse.gravitino` connection binding and optional Secret-backed REST auth token wiring. |
 | Flagger canary | Stable | Follows the versioning policy. |
 | Object buckets (`objectBuckets`) | Stable | Follows the versioning policy. |
 | App bucket access (`services.<key>.objectBuckets`) | Stable | Follows the versioning policy. |
@@ -164,7 +165,7 @@ Feature maturity follows the [versioning and deprecation policy](../../../CONTRI
 
 > **Schema validation note:** Helm does **not** validate a library chart's `values.schema.json` against consumer values passed through the loader — the schema above `ksvc`'s own install only. Render-time checks enforced by `_validators.tpl` (required fields, cross-references, cert-manager issuers) are the true enforcement; CI validates example values against this schema. If a "required" check matters, also rely on the validator behavior.
 >
-> Scaling and replica/instance counts are also enforced at render time by `_validators.tpl`: service scaling (`minScale`, `maxScale`, `target`, `containerConcurrency`, `timeoutSeconds`), postgres instances (1–16), pooler instances (≥ 1), Dragonfly replicas (1–16), and Gravitino replicas (1–16), ports, probes, PDB bounds, required JDBC URLs/Secret refs, and the `objectBuckets` warehouse reference. The Dragonfly PDB rules are checked too: `minAvailable` and `maxUnavailable` are mutually exclusive (setting both non-zero now fails rendering) and `minAvailable` must be `<= replicas`. The Gravitino PDB follows the same mutual-exclusion rule and requires exactly one bound when enabled.
+> Scaling and replica/instance counts are also enforced at render time by `_validators.tpl`: service scaling (`minScale`, `maxScale`, `target`, `containerConcurrency`, `timeoutSeconds`), postgres instances (1–16), pooler instances (≥ 1), Dragonfly replicas (1–16), and Gravitino replicas (1–16), ports, probes, PDB bounds, required JDBC URLs/Secret refs, and the `objectBuckets` warehouse reference. The Dragonfly PDB rules are checked too: `minAvailable` and `maxUnavailable` are mutually exclusive (setting both non-zero now fails rendering) and `minAvailable` must be `<= replicas`. The Gravitino PDB follows the same mutual-exclusion rule and requires exactly one bound when enabled. Service lakehouse bindings reject empty ConfigMap references when the chart-managed Gravitino component is disabled, invalid ConfigMap/Secret/env names, duplicate targets, unknown fields, and inline credentials.
 
 The table below is generated from [`values.yaml`](values.yaml) by
 [helm-docs](https://github.com/norwoodj/helm-docs) — do not edit it by hand,
@@ -412,6 +413,7 @@ sections following the table.
 | services.api.image.repository | string | `""` | Container image repository. |
 | services.api.image.tag | string | `"latest"` | Container image tag. |
 | services.api.labels | object | `{}` | Additional labels for the Knative Service. |
+| services.api.lakehouse | object | `{}` | Lakehouse (Gravitino/Iceberg REST) connection binding for this service. Opt-in. Configure `lakehouse.gravitino` to inject connection metadata from the chart-managed connection ConfigMap (`<release>-gravitino-connection`, when `lakehouse.gravitino.enabled: true`) or an explicit external ConfigMap via `configMapName`. Supported keys:   configMapName: existing ConfigMap containing `uri`, `catalog`, and         `warehouse` keys. Leave empty to use the chart-managed connection         ConfigMap when `lakehouse.gravitino.enabled: true`.   envNames: target environment variables for `uri`, `catalog`, and         `warehouse` keys read via `configMapKeyRef`. Set a target to ""         to skip that variable. Defaults:           uri: APP__LAKEHOUSE__REST_URI           catalog: APP__LAKEHOUSE__CATALOG           warehouse: APP__LAKEHOUSE__WAREHOUSE   auth: optional REST auth token from an existing Secret injected via         `secretKeyRef`. `secretName` is the Secret name; leave empty to         disable auth. `tokenKey` defaults to `token`, and `envName`         defaults to `APP__LAKEHOUSE__TOKEN` (empty skips the token).         Inline credential/token values are not accepted. Generated variables are placed before existing `env` entries so dependent `$(VAR)` references expand; existing `env` entries with the same target name win. Example:   lakehouse:     gravitino:       configMapName: ""       envNames:         uri: APP__LAKEHOUSE__REST_URI         catalog: APP__LAKEHOUSE__CATALOG         warehouse: APP__LAKEHOUSE__WAREHOUSE       auth:         secretName: gravitino-rest-auth         tokenKey: token         envName: APP__LAKEHOUSE__TOKEN |
 | services.api.objectBuckets | object | `{}` | Object buckets to expose to this service. Keys must exist in the top-level `objectBuckets` map. Each binding supports:   mode: envFrom (default) injects the claim Secret and ConfigMap;         env injects individual variables with names from `envNames`.   configMapName / secretName: override the provisioner-generated names         (default `<release>-<bucket-key>`).   envNames: target variable names when mode is env. The source keys are         BUCKET_NAME, BUCKET_HOST, BUCKET_PORT, AWS_ACCESS_KEY_ID, and         AWS_SECRET_ACCESS_KEY; set a target to "" to skip it. Example:   objectBuckets:     uploads:       mode: env       envNames:         bucketName: S3_BUCKET         bucketHost: S3_HOST         bucketPort: S3_PORT         accessKeyId: S3_ACCESS_KEY_ID         secretAccessKey: S3_SECRET_ACCESS_KEY |
 | services.api.podAnnotations | object | see `values.yaml` | Annotations added to the pod template (Prometheus scraping enabled by default). `prometheus.io/port` follows `port` unless overridden here. |
 | services.api.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for this service. |
@@ -1312,13 +1314,44 @@ The server ConfigMap contains only non-secret Gravitino properties (`gravitino.c
 
 The S3 warehouse derives the bucket name from the referenced `objectBuckets` entry (default `<release>-<bucket-key>`, or an explicit `bucketName`), the default URI `s3://<bucketName>/` (optionally joined with `warehouse.path`), plus the effective endpoint URL and region from `warehouse.endpointURL`/`warehouse.region` or the bucket entry. The chart maps the claim Secret's `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` to Gravitino's S3 settings and enables `s3-path-style-access` by default for RGW-compatible stores.
 
+### Binding services to Gravitino
+
+Bind a Knative Service or Deployment to the Gravitino connection ConfigMap with `services.<key>.lakehouse.gravitino`:
+
+```yaml
+services:
+  dataflow:
+    image:
+      repository: ghcr.io/example-org/lakehouse-api
+      tag: v1.0.0
+    lakehouse:
+      gravitino:
+        # Empty uses the chart-managed <release>-gravitino-connection ConfigMap
+        # when lakehouse.gravitino.enabled is true. Set an explicit name to
+        # reference an existing external connection ConfigMap.
+        configMapName: ""
+        envNames:
+          uri: APP__LAKEHOUSE__REST_URI
+          catalog: APP__LAKEHOUSE__CATALOG
+          warehouse: APP__LAKEHOUSE__WAREHOUSE
+        auth:
+          # Existing Secret injected via secretKeyRef for an optional REST token.
+          secretName: ""
+          tokenKey: token
+          envName: APP__LAKEHOUSE__TOKEN
+```
+
+The binding reads `uri`, `catalog`, and `warehouse` from the chosen ConfigMap using `configMapKeyRef` and injects them under the target names in `envNames`. The defaults are `APP__LAKEHOUSE__REST_URI`, `APP__LAKEHOUSE__CATALOG`, and `APP__LAKEHOUSE__WAREHOUSE`; set any target to `""` to skip that variable. When `configMapName` is empty and `lakehouse.gravitino.enabled` is true, the chart uses its connection ConfigMap (respecting `global.fullnameOverride`). When the component is disabled, set `configMapName` to an existing external ConfigMap (with the same `uri`, `catalog`, and `warehouse` keys); leaving it empty fails rendering.
+
+Set `auth.secretName` to inject an optional REST auth token from an existing Secret through `secretKeyRef`, using `auth.tokenKey` (default `token`) and `auth.envName` (default `APP__LAKEHOUSE__TOKEN`, empty skips the token). The chart never accepts or renders inline tokens or credentials. Generated variables are placed before the service's existing `env` entries so dependent `$(VAR)` values can reference them. If an existing `services.<key>.env` entry uses the same target name, the existing entry wins and no generated duplicate is added. Bindings work identically for Knative Services and Deployment workloads.
+
 Probes default to the upstream Gravitino health endpoints `GET /api/health/live` and `GET /api/health/ready` on the main server port. Container security defaults to non-root, read-only root filesystem, no privilege escalation, dropped capabilities, and a runtime-default seccomp profile; writable `/tmp` storage holds generated config, logs, and Gravitino working files.
 
 ### Authentication and limitations
 
 *   **Iceberg REST authentication:** `iceberg.auth.enabled` / `iceberg.auth.existingSecret` are reserved in the values schema but **unsupported** in this first cut. Pinned Gravitino 2.0.0 has no Secret-backed client-auth property in `gravitino.conf` that can be wired cleanly via `secretKeyRef`, so setting them fails rendering with a clear error rather than embedding credentials. The Iceberg REST endpoint inherits Gravitino server authentication defaults; restrict exposure to trusted networks until server authentication support is added.
 *   **External metadata stores only:** neither the Gravitino metastore nor the Iceberg JDBC catalog is provisioned by the chart. No database/role creation or CNPG integration is included.
-*   **No service binding yet:** the connection ConfigMap is published for future consumers; binding services to it is tracked in issue #168 and is not part of this first cut.
+*   **Service binding:** `services.<key>.lakehouse.gravitino` injects the connection ConfigMap values and optional Secret-backed auth token into Knative Services and Deployments; inline credentials are rejected and existing `env` entries win on target-name conflicts.
 *   **Bucket credential lifecycle:** the `objectBuckets` claim Secret must exist before the Gravitino pod starts; pods remain in `CreateContainerConfigError` until the provisioner finishes creating it.
 *   **Storage drivers:** the chart passes the image's absolute `/opt/gravitino/jdbc-drivers`, `/opt/gravitino/iceberg-bundles`, `/opt/gravitino/iceberg-rest-server/libs`, and `/opt/gravitino/iceberg-rest-server/conf` directories on the classpath; custom drivers/bundles require an extended image.
 
@@ -1406,7 +1439,7 @@ The [examples/](../../../examples/) directory contains reference implementations
 *   **object-bucket-notifications** — App-accessible Ceph RGW bucket with `envFrom` and named-env bindings, plus managed Kafka bucket notifications.
 *   **object-bucket-notifications-auth-strimzi** — Managed Strimzi Kafka cluster with SCRAM and TLS for authenticated bucket notifications.
 *   **object-bucket-notifications-auth-redpanda** — Managed Redpanda Kafka cluster with SCRAM and TLS for authenticated bucket notifications.
-*   **lakehouse-gravitino** — Optional Gravitino server with an external JDBC metastore/Iceberg catalog and a Ceph RGW S3 warehouse (placeholder Secret names only).
+*   **lakehouse-gravitino** — Optional Gravitino server with an external JDBC metastore/Iceberg catalog, a Ceph RGW S3 warehouse, and a service lakehouse binding (placeholder Secret names only).
 
 ## CI/CD
 

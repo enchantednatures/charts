@@ -10,6 +10,28 @@ are documented by the generated GitHub Release notes attached to each published
 OCI artifact, so a patch or prerelease does not need its own entry here. The
 `1.0.0` section below covers every chart that targets the `1.0.0` values API.
 
+## [2.8.0] - 2026-12-27
+
+### Added
+
+- **Experimental:** `services.<key>.lakehouse.gravitino` binds a Knative
+  Service or Deployment to the chart-managed Gravitino connection ConfigMap
+  (`<release>-gravitino-connection`) when `lakehouse.gravitino.enabled=true`, or
+  to an explicit external connection ConfigMap via `configMapName`. Injects
+  `uri`, `catalog`, and `warehouse` from the ConfigMap into configurable
+  `envNames` (an empty target skips a variable), places generated variables
+  before existing `env` entries so dependent `$(VAR)` references expand, and
+  keeps existing `services.<key>.env` entries on target-name conflicts.
+- Optional Iceberg REST auth token wiring from an existing Secret via
+  `secretKeyRef` using `auth.secretName`, `auth.tokenKey` (default `token`),
+  and `auth.envName` (default `APP__LAKEHOUSE__TOKEN`, empty skips). Inline
+  credential/token values are rejected.
+- Render-time validation for service lakehouse bindings, including ConfigMap
+  references, chart-managed availability, environment variable names and
+  duplicate targets, auth Secret/key names, malformed shapes, and unknown
+  fields. Unit tests cover Knative and Deployment workloads, defaults,
+  overrides, skipped variables, conflicts, ordering, auth, and validation.
+
 ## [2.7.0] - 2026-12-26
 
 ### Added

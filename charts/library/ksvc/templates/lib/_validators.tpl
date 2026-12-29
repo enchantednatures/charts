@@ -373,6 +373,114 @@ Call this from the loader to catch misconfigurations early.
     {{- end -}}
   {{- end -}}
 
+  {{/* lakehouse gravitino service binding validation */}}
+  {{- range $svcKey, $svc := .Values.services -}}
+    {{- $lakehouse := $svc.lakehouse | default dict -}}
+    {{- if kindIs "map" $lakehouse -}}
+      {{- if gt (len $lakehouse) 0 -}}
+        {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $lakehouse "path" (printf "services.%s.lakehouse" $svcKey) "allowed" (list "gravitino")) -}}
+      {{- end -}}
+      {{- if hasKey $lakehouse "gravitino" -}}
+        {{- $binding := index $lakehouse "gravitino" -}}
+        {{- $bindingPath := printf "services.%s.lakehouse.gravitino" $svcKey -}}
+        {{- if not (kindIs "map" $binding) -}}
+          {{- fail (printf "%s must be a map (got %v)" $bindingPath $binding) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $binding "path" $bindingPath "allowed" (list "configMapName" "envNames" "auth")) -}}
+        {{- $cmRaw := index $binding "configMapName" | default "" -}}
+        {{- if not (kindIs "string" $cmRaw) -}}
+          {{- fail (printf "%s.configMapName must be a valid Kubernetes ConfigMap name (got %v)" $bindingPath $cmRaw) -}}
+        {{- end -}}
+        {{- $configMapName := $cmRaw | toString -}}
+        {{- if $configMapName -}}
+          {{- include "ksvc.validate.configMapName" (dict "value" $configMapName "path" (printf "%s.configMapName" $bindingPath)) -}}
+        {{- else -}}
+          {{- $lakehouseEnabled := false -}}
+          {{- if and $.Values.lakehouse (kindIs "map" $.Values.lakehouse.gravitino) $.Values.lakehouse.gravitino.enabled -}}
+            {{- $lakehouseEnabled = true -}}
+          {{- end -}}
+          {{- if not $lakehouseEnabled -}}
+            {{- fail (printf "%s.configMapName is empty but lakehouse.gravitino.enabled is false — set configMapName to reference an existing Gravitino connection ConfigMap or enable the chart-managed lakehouse.gravitino component" $bindingPath) -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $envNames := $binding.envNames | default dict -}}
+        {{- if not (kindIs "map" $envNames) -}}
+          {{- fail (printf "%s.envNames must be a map (got %v)" $bindingPath $envNames) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $envNames "path" (printf "%s.envNames" $bindingPath) "allowed" (list "uri" "catalog" "warehouse")) -}}
+        {{- $seenTargets := dict -}}
+        {{- $targetCount := 0 -}}
+        {{- range $field := list "uri" "catalog" "warehouse" -}}
+          {{- $targetRaw := index $envNames $field -}}
+          {{- if kindIs "invalid" $targetRaw -}}{{- $targetRaw = "" -}}{{- end -}}
+          {{- if not (kindIs "string" $targetRaw) -}}
+            {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field $targetRaw) -}}
+          {{- end -}}
+          {{- $target := $targetRaw | toString -}}
+          {{- if $target -}}
+            {{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $target) -}}
+              {{- fail (printf "%s.envNames.%s must be a valid environment variable name (got %v)" $bindingPath $field $target) -}}
+            {{- end -}}
+            {{- if hasKey $seenTargets $target -}}
+              {{- fail (printf "%s.envNames contains duplicate target %s" $bindingPath $target) -}}
+            {{- end -}}
+            {{- $_ := set $seenTargets $target true -}}
+            {{- $targetCount = add $targetCount 1 -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $auth := $binding.auth | default dict -}}
+        {{- if not (kindIs "map" $auth) -}}
+          {{- fail (printf "%s.auth must be a map (got %v)" $bindingPath $auth) -}}
+        {{- end -}}
+        {{- include "ksvc.validate.rejectUnknownKeys" (dict "map" $auth "path" (printf "%s.auth" $bindingPath) "allowed" (list "secretName" "tokenKey" "envName") "hint" "inline credentials are not supported; reference an existing Secret via auth.secretName") -}}
+        {{- $secretRaw := index $auth "secretName" | default "" -}}
+        {{- if not (kindIs "string" $secretRaw) -}}
+          {{- fail (printf "%s.auth.secretName must be a valid Kubernetes Secret name (got %v)" $bindingPath $secretRaw) -}}
+        {{- end -}}
+        {{- $secretName := $secretRaw | toString -}}
+        {{- $tokenKeyRaw := index $auth "tokenKey" | default "token" -}}
+        {{- if not (kindIs "string" $tokenKeyRaw) -}}
+          {{- fail (printf "%s.auth.tokenKey must be a valid Secret key (got %v)" $bindingPath $tokenKeyRaw) -}}
+        {{- end -}}
+        {{- $tokenKey := $tokenKeyRaw | toString -}}
+        {{- $authEnvNameRaw := index $auth "envName" | default "APP__LAKEHOUSE__TOKEN" -}}
+        {{- if not (kindIs "string" $authEnvNameRaw) -}}
+          {{- fail (printf "%s.auth.envName must be a valid environment variable name (got %v)" $bindingPath $authEnvNameRaw) -}}
+        {{- end -}}
+        {{- $authEnvName := $authEnvNameRaw | toString -}}
+        {{- if $secretName -}}
+          {{- include "ksvc.validate.secretName" (dict "value" $secretName "path" (printf "%s.auth.secretName" $bindingPath)) -}}
+          {{- if not $tokenKey -}}
+            {{- fail (printf "%s.auth.tokenKey is required when auth.secretName is set" $bindingPath) -}}
+          {{- end -}}
+          {{- include "ksvc.validate.secretKey" (dict "value" $tokenKey "path" (printf "%s.auth.tokenKey" $bindingPath)) -}}
+          {{- if $authEnvName -}}
+            {{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $authEnvName) -}}
+              {{- fail (printf "%s.auth.envName must be a valid environment variable name (got %v)" $bindingPath $authEnvName) -}}
+            {{- end -}}
+            {{- if hasKey $seenTargets $authEnvName -}}
+              {{- fail (printf "%s.auth.envName duplicates environment variable target %s" $bindingPath $authEnvName) -}}
+            {{- end -}}
+            {{- $_ := set $seenTargets $authEnvName true -}}
+            {{- $targetCount = add $targetCount 1 -}}
+          {{- end -}}
+        {{- else -}}
+          {{- if $tokenKey -}}
+            {{- include "ksvc.validate.secretKey" (dict "value" $tokenKey "path" (printf "%s.auth.tokenKey" $bindingPath)) -}}
+          {{- end -}}
+          {{- if $authEnvName -}}
+            {{- if not (regexMatch "^[A-Za-z_][A-Za-z0-9_]*$" $authEnvName) -}}
+              {{- fail (printf "%s.auth.envName must be a valid environment variable name (got %v)" $bindingPath $authEnvName) -}}
+            {{- end -}}
+          {{- end -}}
+        {{- end -}}
+        {{- if eq $targetCount 0 -}}
+          {{- fail (printf "%s.envNames must set at least one variable name" $bindingPath) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+
   {{/* postgres backup validation */}}
   {{- if and .Values.postgres.enabled .Values.postgres.backup.enabled (not .Values.postgres.backup.objectStore.destinationPath) -}}
     {{- fail "postgres.backup.objectStore.destinationPath is required when postgres backup is enabled" -}}
@@ -1194,6 +1302,17 @@ ksvc.validate.secretName — Validate a referenced Kubernetes Secret name
 {{- end }}
 
 {{/*
+ksvc.validate.configMapName — Validate a referenced Kubernetes ConfigMap name
+(DNS-1123 subdomain, each dot-separated label 1-63 characters, max 253 total).
+*/}}
+{{- define "ksvc.validate.configMapName" -}}
+{{- $v := .value | default "" | toString -}}
+{{- if or (not $v) (gt (len $v) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$" $v)) -}}
+  {{- fail (printf "%s must be a valid Kubernetes ConfigMap name (DNS-1123 subdomain, each label 1-63 characters, max 253 characters) (got %v)" .path .value) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 ksvc.validate.secretKey — Validate a referenced Kubernetes Secret data key.
 */}}
 {{- define "ksvc.validate.secretKey" -}}
@@ -1284,3 +1403,43 @@ that the existing range checks (>= 0 / >= 1) keep producing their original messa
   {{- fail (printf "%s must be an integer (got %v)" .path $v) -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+ksvc.validate.serviceLakehouseShapes — Validate service lakehouse binding nesting
+shapes before defaults are merged. Consumer wrapper charts can bypass
+values.schema.json, so non-map values would otherwise fail with cryptic merge
+errors or be silently ignored.
+*/}}
+{{- define "ksvc.validate.serviceLakehouseShapes" -}}
+{{- $services := .Values.services -}}
+{{- if kindIs "map" $services -}}
+  {{- range $svcKey, $svc := $services -}}
+    {{- if kindIs "map" $svc -}}
+      {{- if hasKey $svc "lakehouse" -}}
+        {{- $lakehouse := index $svc "lakehouse" -}}
+        {{- if not (kindIs "map" $lakehouse) -}}
+          {{- fail (printf "services.%s.lakehouse must be a map (got %v)" $svcKey $lakehouse) -}}
+        {{- end -}}
+        {{- if hasKey $lakehouse "gravitino" -}}
+          {{- $binding := index $lakehouse "gravitino" -}}
+          {{- if not (kindIs "map" $binding) -}}
+            {{- fail (printf "services.%s.lakehouse.gravitino must be a map (got %v)" $svcKey $binding) -}}
+          {{- end -}}
+          {{- if hasKey $binding "envNames" -}}
+            {{- $envNames := index $binding "envNames" -}}
+            {{- if not (kindIs "map" $envNames) -}}
+              {{- fail (printf "services.%s.lakehouse.gravitino.envNames must be a map (got %v)" $svcKey $envNames) -}}
+            {{- end -}}
+          {{- end -}}
+          {{- if hasKey $binding "auth" -}}
+            {{- $auth := index $binding "auth" -}}
+            {{- if not (kindIs "map" $auth) -}}
+              {{- fail (printf "services.%s.lakehouse.gravitino.auth must be a map (got %v)" $svcKey $auth) -}}
+            {{- end -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}

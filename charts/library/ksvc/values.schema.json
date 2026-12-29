@@ -1164,6 +1164,45 @@
         }
       }
     },
+    "gravitinoServiceBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "configMapName": {
+          "type": "string"
+        },
+        "envNames": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "uri": {
+              "type": "string"
+            },
+            "catalog": {
+              "type": "string"
+            },
+            "warehouse": {
+              "type": "string"
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "secretName": {
+              "type": "string"
+            },
+            "tokenKey": {
+              "type": "string"
+            },
+            "envName": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
     "secretKeySelector": {
       "type": "object",
       "additionalProperties": false,
@@ -1624,6 +1663,16 @@
           "description": "Map of objectBuckets entries to expose to this service. Keys must exist in the top-level objectBuckets map.",
           "additionalProperties": {
             "$ref": "#/$defs/objectBucketBinding"
+          }
+        },
+        "lakehouse": {
+          "type": "object",
+          "description": "Opt-in Lakehouse (Gravitino/Iceberg REST) connection binding for this service.",
+          "additionalProperties": false,
+          "properties": {
+            "gravitino": {
+              "$ref": "#/$defs/gravitinoServiceBinding"
+            }
           }
         },
         "securityContext": {
